@@ -101,8 +101,7 @@ val AGENTS =
                     done = ".hermes/hermes-agent/.hermes-bootstrap-complete",
                 ),
         ),
-        // Terminals start in ~ (/root), which Oh My Pi otherwise leaves for a temp dir.
-        Agent("omp", "Oh My Pi", R.string.linux_agent_omp, "github:can1357/oh-my-pi", command = "omp --allow-home"),
+        Agent("omp", "Oh My Pi", R.string.linux_agent_omp, "github:can1357/oh-my-pi"),
         Agent("ori", "Ori", R.string.linux_agent_ori, "github:OpenRouterLabs/ori-releases", command = "ori code"),
         Agent(
             "muse",
@@ -184,13 +183,12 @@ val MISE_NODE_FOR_AGENTS =
  * print mode, so the session it ran in is continued after the answer. Qwen Code and Kilo bind it to
  * an option, MiniMax Code, Kiro, Devin and Command Code take it after --, and Amp reads its first
  * message from stdin (an argument would be one turn that exits), as Omarchy's omarchy-agent starts them.
- * Oh My Pi stays in ~ with --allow-home, as its [Agent.command] does.
  * [readOnly], for reading something untrusted: Claude Code and Antigravity start in plan mode, where they
- * can read but not run commands or change files whatever the user's settings say, and Oh My Pi gets only its
- * read tools and asks before writes or commands. Hermes starts with its file tools alone (-t file): no terminal,
- * web or browser, so it can read and write files but not run or send anything. Leaving out --yolo isn't enough:
- * its approvals default to "smart", where its own model approves a dangerous command, and other commands never
- * ask. The others have no flag for that we can rely on inside proot, and only have the prompt.
+ * can read but not run commands or change files whatever the user's settings say. Hermes starts with its
+ * file tools alone (-t file): no terminal, web or browser, so it can read and write files but not run or
+ * send anything. Leaving out --yolo isn't enough: its approvals default to "smart", where its own model
+ * approves a dangerous command, and other commands never ask. The others have no flag for that we can
+ * rely on inside proot, and only have the prompt.
  */
 fun agentInvocation(
     agentBin: String,
@@ -205,8 +203,6 @@ fun agentInvocation(
         agentBin == "hermes" && readOnly -> "hermes chat -t file --query=$quoted"
         agentBin == "hermes" -> "hermes chat --yolo --query=$quoted"
         agentBin == "claude" && readOnly -> "$agentBin --permission-mode plan $quoted"
-        agentBin == "omp" && readOnly -> "omp --allow-home --tools read,grep,glob --approval-mode always-ask $quoted"
-        agentBin == "omp" -> "omp --allow-home $quoted"
         agentBin == "ori" -> "ori code --interactive --prompt $quoted"
         agentBin == "kimi" -> "kimi --prompt $quoted && kimi --continue"
         agentBin == "agy" && readOnly -> "$agentBin --mode plan -i $quoted"
