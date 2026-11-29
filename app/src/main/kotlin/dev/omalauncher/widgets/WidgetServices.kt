@@ -810,6 +810,8 @@ class WidgetServices(
             "drawerGroup" -> args.getOrNull(1).textOrNull()?.let { drawerGroup(arg, it) }
             "workApps" -> workApps(arg)
         }
+        // Phone build: touch feedback changes nothing to show, and widgets give it on every tap: no refetch after it.
+        if (name == "haptic") return
         // Anything the action changed should show up without waiting for the next interval.
         scope.launch {
             delay(500)

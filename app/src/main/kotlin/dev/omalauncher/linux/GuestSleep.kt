@@ -50,6 +50,10 @@ class GuestSleep(
     @Volatile
     private var asleep = false
 
+    /** Phone build: [asleep], readable as Compose state, for what rests while Linux sleeps (ComputerLink's watch). */
+    var sleeping by mutableStateOf(false)
+        private set
+
     private val packageName = context.packageName
     private val self = Os.getpid()
 
@@ -170,6 +174,7 @@ class GuestSleep(
         guest.filter { it.second }.forEach { (pid, _) -> signal(pid, OsConstants.SIGSTOP) }
         guest.filterNot { it.second }.forEach { (pid, _) -> signal(pid, OsConstants.SIGSTOP) }
         asleep = true
+        sleeping = true
         Log.i(TAG, "asleep: ${guest.size} processes stopped")
     }
 
@@ -180,6 +185,7 @@ class GuestSleep(
     private fun wake() {
         if (!asleep) return
         asleep = false
+        sleeping = false
         resume()
         scope.launch(Dispatchers.IO) {
             for (ms in longArrayOf(200, 1500)) {

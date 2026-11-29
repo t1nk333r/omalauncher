@@ -118,7 +118,7 @@ class Backups(
             lock.withLock {
                 _busy.value = "backing up…"
                 try {
-                    val (snapshot, unchanged) = upload()
+                    val (snapshot, unchanged) = upload(auto)
                     val size = "%.1f MB".format(snapshot.size / 1048576.0)
                     record(true, if (unchanged) "unchanged since the last backup · $size" else "backed up · $size")
                 } catch (e: Exception) {
@@ -130,15 +130,45 @@ class Backups(
             }
         }
 
-    private fun upload(): Pair<FeatherBackups.Snapshot, Boolean> {
+    /**
+     * Phone build: the daily one ([auto]) sends nothing when the archive is the same as the last one Feather took (it
+     * has no dates, so the same settings make the same bytes), up to a week: then it goes again, in case Feather lost it.
+     */
+    private fun upload(auto: Boolean = false): Pair<FeatherBackups.Snapshot, Boolean> {
         val client = client()
         val zip = File(context.cacheDir, "backup-upload.zip")
         try {
             zip.outputStream().use { BackupArchive.pack(it, context.filesDir, manifest(), currentPrefs()) }
-            return client.upload(deviceId, label, zip)
+            val sha = sha256Of(zip)
+            val sentAt = prefs.getLong(SENT_AT, 0)
+            val fresh = System.currentTimeMillis() - sentAt in 0 until TimeUnit.DAYS.toMillis(7)
+            if (auto && fresh && sha == prefs.getString(SENT_SHA, null) && prefs.getString(SENT_TO, null) == sentTo()) {
+                return FeatherBackups.Snapshot(prefs.getString(SENT_NAME, null).orEmpty(), prefs.getString(SENT_WHEN, null).orEmpty(), zip.length(), sha) to true
+            }
+            val sent = client.upload(deviceId, label, zip)
+            prefs.edit().putString(SENT_SHA, sha).putLong(SENT_AT, System.currentTimeMillis()).putString(SENT_TO, sentTo())
+                .putString(SENT_NAME, sent.first.name).putString(SENT_WHEN, sent.first.created).apply()
+            return sent
         } finally {
             zip.delete()
         }
+    }
+
+    /** Where the archive went, under which name: a rename or another server or folder sends it again. */
+    private fun sentTo() = "$server $deviceId $label"
+
+    /** Read in pieces: an archive may hold a gigabyte of backgrounds and icons, more than the heap. */
+    private fun sha256Of(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private val _unsafe = MutableStateFlow<Pair<FeatherBackups.Device, FeatherBackups.Snapshot>?>(null)
@@ -437,11 +467,14 @@ class Backups(
             scheduler.cancel(JOB_ID)
             return
         }
-        if (scheduler.getPendingJob(JOB_ID) != null) return
+        // One scheduled before the backoff was set is scheduled again with it.
+        if (scheduler.getPendingJob(JOB_ID)?.initialBackoffMillis == BACKOFF_MS) return
         val job =
             JobInfo
                 .Builder(JOB_ID, ComponentName(context, BackupJobService::class.java))
                 .setPeriodic(TimeUnit.DAYS.toMillis(1), TimeUnit.HOURS.toMillis(12))
+                // Phone build: Feather out of reach tries again every half hour or so, not 30 s doubling.
+                .setBackoffCriteria(BACKOFF_MS, JobInfo.BACKOFF_POLICY_LINEAR)
                 // Wi-Fi, where Feather (home network or Tailscale) is likeliest to answer.
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
                 .setRequiresBatteryNotLow(true)
@@ -500,11 +533,21 @@ class Backups(
         private const val STALE_MS = 10 * 60_000L
         private const val RESTART_WAIT_MS = 8_000L
         private const val JOB_ID = 0x0ba1
+
+        /** Phone build: the daily job's wait after Feather was out of reach, growing by as much each time. */
+        private const val BACKOFF_MS = 30 * 60_000L
         private const val SERVER = "server"
         private const val LABEL = "label"
         private const val DEVICE = "device_id"
         private const val DAILY = "daily"
         private const val LAST_AT = "last_at"
+
+        /** Phone build: the archive Feather last took (its SHA-256, when, where, and the snapshot's name and date). */
+        private const val SENT_SHA = "sent_sha"
+        private const val SENT_AT = "sent_at"
+        private const val SENT_TO = "sent_to"
+        private const val SENT_NAME = "sent_name"
+        private const val SENT_WHEN = "sent_when"
         private const val LAST_OK = "last_ok"
         private const val LAST_MESSAGE = "last_message"
         private const val TAG = "backups"

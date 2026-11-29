@@ -91,7 +91,8 @@ class AudioBridge(
     fun start() {
         synchronized(runLock) {
             running = true
-            runLock.notify()
+            // Phone build: all, since the pump may wait here too, beside the PulseAudio supervisor.
+            runLock.notifyAll()
         }
         if (started) return
         started = true
@@ -129,6 +130,8 @@ class AudioBridge(
         val buf = ByteArray(RATE * FRAME_BYTES / 50) // 20 ms
         while (true) {
             if (!fifo.exists()) {
+                // Phone build: with PulseAudio stopped (Linux removed), wait for it instead of looking twice a second.
+                synchronized(runLock) { while (!running) runLock.wait() }
                 Thread.sleep(500)
                 continue
             }

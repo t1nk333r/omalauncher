@@ -296,6 +296,23 @@ class WidgetTools(
         return Result(out.toString().trimEnd(), images, isError = failing)
     }
 
+    /**
+     * Phone build: each file's hash with the size and time it had, so [changes] (every 2 s while an agent listens)
+     * reads and hashes only a file that changed: its size, time and inode the same (a file written anew by a rename gets
+     * a new inode, whatever the time's granularity). Only a regular file is cached: a FIFO put in its place is read as before.
+     */
+    private val hashes = java.util.concurrent.ConcurrentHashMap<String, Pair<List<Any?>, String>>()
+
+    private fun hashOf(file: File): String {
+        val attrs = runCatching { Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) }.getOrNull()
+        val regular = attrs?.isRegularFile == true
+        val key = listOf(attrs?.size(), attrs?.lastModifiedTime()?.to(java.util.concurrent.TimeUnit.NANOSECONDS), attrs?.fileKey())
+        if (regular) hashes[file.name]?.let { (k, h) -> if (k == key) return h }
+        val hash = file.readBytesOrNull()?.let(::sha256Hex) ?: return UNREADABLE.also { hashes.remove(file.name) }
+        if (regular) hashes[file.name] = key to hash else hashes.remove(file.name)
+        return hash
+    }
+
     /** What [changes] reads of a file written from here: its state ([GONE], [UNREADABLE] or its hash) and its problems. */
     private class Look(
         val name: String,
@@ -321,7 +338,7 @@ class WidgetTools(
         val looks =
             mine.map { (name, ours) ->
                 val file = File(dir, name)
-                val state = if (!Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) GONE else file.readBytesOrNull()?.let(::sha256Hex) ?: UNREADABLE
+                val state = if (!Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) GONE else hashOf(file)
                 // Its problems count only while its version from here is the one the launcher has loaded.
                 val loaded = state == ours && field(File(checkDir, "$name.txt"), "sha256") == ours
                 Look(name, ours, state, if (loaded) failingOf(File(errorDir, "$name.txt").readTextOrEmpty()) else emptySet())

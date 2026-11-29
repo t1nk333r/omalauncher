@@ -324,6 +324,12 @@ private fun ScreenNodes(
     }
 }
 
+/** Phone build: how long before a widget's tick its frame clock asks for frames again: a 60 Hz frame and a bit. */
+private const val FRAME_LEAD_NS = 20_000_000L
+
+/** Phone build: the longest the frame clock rests between looks at the widget's fps. */
+private const val MAX_REST_NS = 100_000_000L
+
 /**
  * A frame clock for widgets that read `time`, only while they're on screen ([covered] is false)
  * and something still reads it: a `time` under an `if` that's false, like a backdrop drawn only
@@ -353,6 +359,11 @@ private fun FrameClock(
             }
             // As often as the widget's fps: asks for now, at most MAX_FPS.
             val tick = (1e9 / inst.frameRate()).toLong()
+            // Phone build: asleep until about a frame before the tick is due, rather than asking for every frame of a
+            // 120 Hz screen to skip most of them. Frame times are System.nanoTime's; at most a tick, whatever they say,
+            // and a tenth of a second, so a widget asking for more (a tap) speeds up without waiting out a slow tick.
+            val early = (due - tick / 4) - System.nanoTime() - FRAME_LEAD_NS
+            if (early > 0) delay(minOf(early, tick, MAX_REST_NS) / 1_000_000)
             withFrameNanos { now ->
                 if (now < due - tick / 4) return@withFrameNanos
                 // Behind by more than a tick (covered, or a long frame): the next one is a tick from now.

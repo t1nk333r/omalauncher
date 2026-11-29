@@ -41,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.omalauncher.system.registerNotExported
@@ -282,16 +283,16 @@ class AndroidAppCatalog(
         launcherApps.registerCallback(
             object : LauncherApps.Callback() {
                 // Evicting also reads the icon pack again when it's the one installed or removed.
-                override fun onPackageAdded(packageName: String, user: UserHandle) = reload(evict = packageName)
+                override fun onPackageAdded(packageName: String, user: UserHandle) = reload(evict = packageName, settle = true)
 
-                override fun onPackageRemoved(packageName: String, user: UserHandle) = reload(evict = packageName)
+                override fun onPackageRemoved(packageName: String, user: UserHandle) = reload(evict = packageName, settle = true)
 
                 // Updates can change the icon, so draw it again.
-                override fun onPackageChanged(packageName: String, user: UserHandle) = reload(evict = packageName)
+                override fun onPackageChanged(packageName: String, user: UserHandle) = reload(evict = packageName, settle = true)
 
-                override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload()
+                override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload(settle = true)
 
-                override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload()
+                override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload(settle = true)
 
                 // Apps change their other shortcuts (a chat app's recent chats) often; only pinned ones are listed.
                 override fun onShortcutsChanged(
@@ -532,17 +533,27 @@ class AndroidAppCatalog(
         }.onFailure { Log.w(TAG, "cannot uninstall ${app.component}", it) }
     }
 
-    private fun reload(evict: String? = null) {
+    /**
+     * Lists every app again. Phone build: with [settle] (a package callback), it waits a moment first, so a burst of
+     * them (apps toggling components as they go to the background, the Play Store updating apps overnight) is one
+     * reload instead of one each; each new one cancels the wait and starts it over.
+     */
+    private fun reload(
+        evict: String? = null,
+        settle: Boolean = false,
+    ) {
         loading?.cancel()
+        if (evict != null) {
+            // In every profile: an update in one doesn't say which, and reloading an icon is cheap. Marked stale
+            // rather than dropped, so the old icon shows until the new one swaps in: apps using WorkManager
+            // toggle a component as they go to the background, and the change arrived as their initials
+            // flashing on home just after leaving them. A removed app still loses its icon below. Marked here,
+            // not in the load, so a load a later callback cancels doesn't lose it.
+            drawnIn.keys.removeAll { it.startsWith("$evict/") }
+        }
         loading =
             scope.launch {
-                if (evict != null) {
-                    // In every profile: an update in one doesn't say which, and reloading an icon is cheap. Marked stale
-                    // rather than dropped, so the old icon shows until the new one swaps in: apps using WorkManager
-                    // toggle a component as they go to the background, and the change arrived as their initials
-                    // flashing on home just after leaving them. A removed app still loses its icon below.
-                    drawnIn.keys.removeAll { it.startsWith("$evict/") }
-                }
+                if (settle) delay(SETTLE_MS)
                 // The icon pack itself updated or removed is a package change too.
                 if (withContext(Dispatchers.IO) { iconPacks.changedOnDisk() }) iconGeneration++
                 var paused = emptySet<Long>()
@@ -770,6 +781,9 @@ class AndroidAppCatalog(
 
     companion object {
         private const val TAG = "apps"
+
+        /** Phone build: how long a package callback's reload waits for the next one. */
+        private const val SETTLE_MS = 1_500L
 
         /** As apps are listed: by name, the owner's before another profile's. */
         private val shortcutOrder = compareBy<AndroidShortcut>({ it.label.lowercase() }, { it.profile != null })

@@ -39,8 +39,8 @@ android {
         minSdk = 29
         targetSdk = 37
         // Phone build: upstream's versionCode × 100 + this build, so it stays above both Play's 49 and the earlier phone builds (14xx to 41xx).
-        versionCode = 4902
-        versionName = "1.13.0-phone.2"
+        versionCode = 4903
+        versionName = "1.13.0-phone.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += providers.gradleProperty("keyboardTestAbi").getOrElse("arm64-v8a") }
     }

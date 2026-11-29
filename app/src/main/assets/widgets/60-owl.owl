@@ -1,8 +1,9 @@
 widget "owl" {
-  meta { owl: 27; description: "A pixel owl to look after. Tap to hatch it, feed it and pet it; it sleeps at night and dances to your music"; version: "1.4"; license: "MIT"; category: "fun" }
+  meta { owl: 27; description: "A pixel owl to look after. Tap to hatch it, feed it and pet it; it sleeps at night and dances to your music"; version: "1.5"; license: "MIT"; category: "fun" }
   // Breathing, blinking and dancing step a few times a second: 10 is plenty. The rocking egg and the hop
-  // and flap after a tap are smooth motion, so 30 for those.
-  fps: time >= tapAt && time - tapAt < 3 ? 30 : !hatched ? (modes.saver ? 15 : 30) : modes.saver ? 5 : 10
+  // and flap after a tap are smooth motion, so 30 for those. Phone build: the egg rocks 0.6 s in every 4 and
+  // lies still between, at 4 (from half a second before, so the rocking starts on time).
+  fps: time >= tapAt && time - tapAt < 3 ? 30 : !hatched ? (time % 4 < 0.6 || time % 4 > 3.5 ? (modes.saver ? 15 : 30) : 4) : modes.saver ? 5 : 10
   source modes = android.modes
   page: 2
   order: 1

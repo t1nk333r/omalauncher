@@ -173,6 +173,9 @@ class DeviceSync(
     @Volatile
     private var wanted = false
 
+    /** Phone build: [supervise] waits on it while nothing is [wanted], instead of looking every second. */
+    private val wantedLock = Object()
+
     /**
      * Devices are looked for on the network only while the screen is on: Android hardly hears them with it off anyway, and
      * the follower tries each where it was last.
@@ -182,7 +185,10 @@ class DeviceSync(
     private var screenReceiver: BroadcastReceiver? = null
 
     private fun update() {
-        wanted = linux && !paused() && devices.isNotEmpty()
+        synchronized(wantedLock) {
+            wanted = linux && !paused() && devices.isNotEmpty()
+            wantedLock.notifyAll()
+        }
         screenOn = context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
         watchScreen(wanted)
         discovering("follow", wanted && screenOn)
@@ -196,10 +202,7 @@ class DeviceSync(
     private fun supervise() {
         var backoff = 5_000L
         while (true) {
-            if (!wanted) {
-                Thread.sleep(1000)
-                continue
-            }
+            synchronized(wantedLock) { while (!wanted) wantedLock.wait() }
             val code =
                 runCatching {
                     val p = proot.process(env("follow")).start()

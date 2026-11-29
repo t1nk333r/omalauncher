@@ -73,6 +73,8 @@ class ComputerLink(
     private val scope: CoroutineScope,
     /** Whether this phone follows another device (DeviceSync), whose widgets' changes this also looks for. */
     private val following: () -> Boolean = { false },
+    /** Phone build: whether Linux sleeps (GuestSleep), read as Compose state: then nothing looks or announces. */
+    private val guestAsleep: () -> Boolean = { false },
 ) {
     /**
      * A linked computer. [secret] is its invite's, until it said hello. With [syncTheme], it may switch the phone's theme
@@ -214,6 +216,11 @@ class ComputerLink(
     fun linuxChanged(up: Boolean) {
         linux = up
         update()
+        // Phone build: nothing in Linux reads the theme file while it's down, so the 2 s look at the widgets stops too.
+        if (!up) {
+            themeWriter?.cancel()
+            themeWriter = null
+        }
         // The picked theme, for omalauncher-link's watch, which reads it every few seconds without asking the launcher;
         // and, for one from someone's repo, where it came from, so a computer without it can offer to install it.
         if (up && themeWriter == null) {
@@ -249,6 +256,8 @@ class ComputerLink(
                     emit("")
                     snapshotFlow { computers.isNotEmpty() || following() }.first { it }
                 }
+                // Phone build: while Linux sleeps (screen off), watch can't pass anything on; it looks again on waking.
+                if (guestAsleep()) snapshotFlow { guestAsleep() }.first { !it }
                 // And the widgets synced with the devices this phone follows (DeviceSync), whose engine reads this too.
                 val followed = withContext(Dispatchers.IO) { File(proot.rootfs, "root/.local/state/omalauncher/sync").listFiles { f -> f.name.startsWith("synced-") }.orEmpty().flatMap { runCatching { it.readLines() }.getOrDefault(emptyList()) } }
                 val names = (computers.flatMap { it.widgets } + followed.filter(::validName)).toSortedSet()
@@ -709,9 +718,15 @@ class ComputerLink(
     @Volatile
     private var wanted = false
 
+    /** Phone build: [supervise] waits on it while sshd isn't [wanted], instead of looking twice a second. */
+    private val wantedLock = Object()
+
     /** Main thread. */
     private fun update() {
-        wanted = linux && !paused && computers.isNotEmpty()
+        synchronized(wantedLock) {
+            wanted = linux && !paused && computers.isNotEmpty()
+            wantedLock.notifyAll()
+        }
         // Paused, no key is let in either, whatever still runs.
         val keys = authorizedKeys(if (paused) emptyList() else computers)
         if (linux) {
@@ -733,10 +748,7 @@ class ComputerLink(
     private fun supervise() {
         var backoff = 1000L
         while (true) {
-            if (!wanted) {
-                Thread.sleep(500)
-                continue
-            }
+            synchronized(wantedLock) { while (!wanted) wantedLock.wait() }
             val started = System.currentTimeMillis()
             val code =
                 runCatching {
@@ -767,45 +779,58 @@ class ComputerLink(
 
     private var registration: NsdManager.RegistrationListener? = null
 
-    /** On the local network as `_omalauncher._tcp`, with the phone's id, so a linked computer finds it on any address. */
+    private var sleepWatch: kotlinx.coroutines.Job? = null
+
+    /**
+     * On the local network as `_omalauncher._tcp`, with the phone's id, so a linked computer finds it on any address.
+     * Phone build: not while Linux sleeps, when sshd can't answer (a computer then tries where it last found the phone).
+     */
     private fun announce(on: Boolean) {
         scope.launch {
             listening = on
-            val nsd = context.getSystemService(NsdManager::class.java) ?: return@launch
-            registration?.let { runCatching { nsd.unregisterService(it) } }
-            registration = null
-            if (!on) return@launch
-            val info =
-                NsdServiceInfo().apply {
-                    serviceName = "Omalauncher ${phoneName()}"
-                    serviceType = SERVICE_TYPE
-                    port = PORT
-                    setAttribute("id", phoneId)
-                    setAttribute("v", "1")
-                }
-            val listener =
-                object : NsdManager.RegistrationListener {
-                    override fun onServiceRegistered(info: NsdServiceInfo) {
-                        Log.i(TAG, "announced as ${info.serviceName}")
-                    }
-
-                    override fun onRegistrationFailed(
-                        info: NsdServiceInfo,
-                        error: Int,
-                    ) {
-                        Log.w(TAG, "not announced: $error")
-                    }
-
-                    override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
-
-                    override fun onUnregistrationFailed(
-                        info: NsdServiceInfo,
-                        error: Int,
-                    ) = Unit
-                }
-            registration = listener
-            runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }.onFailure { Log.w(TAG, "not announced", it) }
+            // The one place that registers: whether sshd listens and Linux is awake, as either changes.
+            if (sleepWatch == null) {
+                sleepWatch = scope.launch { snapshotFlow { listening && !guestAsleep() }.distinctUntilChanged().collect { advertise(it) } }
+            }
         }
+    }
+
+    /** Main thread. */
+    private fun advertise(on: Boolean) {
+        val nsd = context.getSystemService(NsdManager::class.java) ?: return
+        registration?.let { runCatching { nsd.unregisterService(it) } }
+        registration = null
+        if (!on) return
+        val info =
+            NsdServiceInfo().apply {
+                serviceName = "Omalauncher ${phoneName()}"
+                serviceType = SERVICE_TYPE
+                port = PORT
+                setAttribute("id", phoneId)
+                setAttribute("v", "1")
+            }
+        val listener =
+            object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(info: NsdServiceInfo) {
+                    Log.i(TAG, "announced as ${info.serviceName}")
+                }
+
+                override fun onRegistrationFailed(
+                    info: NsdServiceInfo,
+                    error: Int,
+                ) {
+                    Log.w(TAG, "not announced: $error")
+                }
+
+                override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
+
+                override fun onUnregistrationFailed(
+                    info: NsdServiceInfo,
+                    error: Int,
+                ) = Unit
+            }
+        registration = listener
+        runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }.onFailure { Log.w(TAG, "not announced", it) }
     }
 
     /** sshd's public host key, as `type base64`: what the computer's ssh sees and the proof covers. */

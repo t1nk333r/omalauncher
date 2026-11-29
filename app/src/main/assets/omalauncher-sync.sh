@@ -620,24 +620,32 @@ phone_widget_sync() {
 }
 
 # Looks at this device every few seconds and sends what changed to every device
-# but the one it came from; ends with the follower ($1, its pid).
+# but the one it came from; ends with the follower ($1, its pid). Phone build:
+# a minute with nothing changed, it looks less often (doubling, at most every
+# 20 s), and every few seconds again once something does: each look forks
+# several commands, which proot traces on a phone.
 local_watch() {
-  local main=$1 tprev tcur bprev bcur wprev wcur from id t src every=3
-  [[ $KIND == omalauncher ]] && every=5
+  local main=$1 tprev tcur bprev bcur wprev wcur from id t src base=3 every quiet=0
+  [[ $KIND == omalauncher ]] && base=5
+  every=$base
   tprev=$(local_theme 2>/dev/null) || tprev=
   bprev=$(readlink -f "$BG_LINK" 2>/dev/null) || bprev=
   wprev=$(local_widgets_digest)
   while kill -0 "$main" 2>/dev/null; do
     sleep $every
+    quiet=$((quiet + every))
+    ((quiet < 60)) || every=$((every * 2 > 20 ? 20 : every * 2))
     # A synced widget changed here (its file or its values): to each device, the newest winning.
     wcur=$(local_widgets_digest)
     if [[ $wcur != "$wprev" ]]; then
+      quiet=0 every=$base
       for id in $(phone_ids); do (phone_use "$id"; phone_widget_sync 2>/dev/null) || true; done
       wprev=$(local_widgets_digest)
     fi
     tcur=$(local_theme 2>/dev/null) || tcur=
     if [[ -n $tcur && $tcur != "$tprev" ]]; then
       tprev=$tcur
+      quiet=0 every=$base
       from=
       if [[ $(cut -d' ' -f1 "$FROM_PHONE_THEME" 2>/dev/null) == "$tcur" ]]; then
         from=$(cut -d' ' -f2 "$FROM_PHONE_THEME")
@@ -653,6 +661,7 @@ local_watch() {
     bcur=$(readlink -f "$BG_LINK" 2>/dev/null) || continue
     [[ $bcur != "$bprev" ]] || continue
     bprev=$bcur
+    quiet=0 every=$base
     from=
     if [[ $(cut -d' ' -f1 "$FROM_PHONE_BG" 2>/dev/null) == "$bcur" ]]; then
       from=$(cut -d' ' -f2 "$FROM_PHONE_BG")
