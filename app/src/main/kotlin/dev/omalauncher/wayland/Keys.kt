@@ -37,6 +37,11 @@ object Keys {
             else -> null
         }
 
+    const val KEY_CAPSLOCK = 58
+    const val KEY_RIGHTALT = 100
+    const val KEY_LEFTMETA = 125
+    const val KEY_RIGHTMETA = 126
+
     private val byKeyCode =
         buildMap {
             val letters = "qwertyuiop" to 16

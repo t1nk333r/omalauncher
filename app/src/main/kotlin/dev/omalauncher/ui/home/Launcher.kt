@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import dev.omalauncher.linux.ComputerLink
+import dev.omalauncher.ui.settings.LinkComputerScreen
 import dev.omalauncher.Runtime
 import dev.omalauncher.theme.Style
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -89,6 +91,7 @@ import androidx.compose.ui.graphics.TileMode
 import dev.omalauncher.widgets.render.LocalMenuOpened
 import dev.omalauncher.ui.EdgeGap
 import dev.omalauncher.ui.LauncherStyle
+import dev.omalauncher.ui.LeftToRight
 import dev.omalauncher.ui.Mono
 import dev.omalauncher.ui.Palette
 import dev.omalauncher.ui.PanelGap
@@ -279,6 +282,10 @@ private fun DesktopScreen(
                     state.closeNow()
                     state.withAgent(runtime, "Edit ${spec.name}") { editWidgetCommand(it, spec) }
                 },
+                voice = { spec ->
+                    state.closeNow()
+                    runtime.editByVoice(spec)
+                },
                 // The same screen a widget is shared from: a link or QR code, or the store.
                 share = { spec ->
                     state.closeNow()
@@ -335,7 +342,10 @@ private fun DesktopScreen(
     if (side != null && !panelShown) {
         if (!runtime.terminals.typing) {
             CompositionLocalProvider(LocalBackdrop provides backdrop) {
-                SideRail(runtime, state, handlers, side, Modifier.fillMaxSize().graphicsLayer { translationX = state.barShift() * size.width }.safePadding().lockedTaps(locked))
+                // On the side the phone was turned to, in every language.
+                LeftToRight {
+                    SideRail(runtime, state, handlers, side, Modifier.fillMaxSize().graphicsLayer { translationX = state.barShift() * size.width }.safePadding().lockedTaps(locked))
+                }
             }
         }
     } else {
@@ -553,6 +563,11 @@ private fun ThemesOverlay(
     }
     if (state.appWidgetsOpen) AppWidgetPicker(runtime.widgets.appWidgets, state.currentPage, onDismiss = { state.appWidgetsOpen = false })
     state.shared?.let { link ->
+        // A computer's link code comes the same way as a widget link.
+        if (ComputerLink.Invite.isInvite(link)) {
+            LinkComputerScreen(runtime, link, onDismiss = { state.shared = null })
+            return@let
+        }
         SharedWidgetScreen(
             runtime.widgets,
             link,

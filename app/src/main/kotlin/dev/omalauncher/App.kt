@@ -6,6 +6,8 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import dev.omalauncher.backup.Backups
 import dev.omalauncher.system.AppLanguage
+import dev.omalauncher.widgets.lang.MeshKernels
+import dev.omalauncher.widgets.render.NativeMeshKernel
 
 class App : Application() {
     val runtime by lazy { Runtime(this) }
@@ -29,6 +31,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Widgets' meshes are built in C; its library loads when the first one is.
+        MeshKernels.kernel = NativeMeshKernel
         // Phone build: a restore staged before the restart goes in before anything reads what it replaces.
         // Only in the launcher's own process, not the one that restarted it.
         // Neither may ever take home down: both catch their own failures, and this is the last guard.

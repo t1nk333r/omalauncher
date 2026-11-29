@@ -216,7 +216,15 @@ internal val SINCE =
         // sideways are owl 24 too; the phone build has had them since 11 (above), and its drawer.owl uses them there.
         listOf(STRIP_FILE, "android.strip").associateWith { 24 } +
         // owl 25: the battery of the Bluetooth device media plays on, once a tap has allowed Bluetooth.
-        mapOf("volume(\"request\")" to 25)
+        mapOf("volume(\"request\")" to 25) +
+        // owl 26: talking to the agent in Voice about an owl app, to change it.
+        mapOf("appAction(\"voice\")" to 26)
+
+/** The level from which a file that shows a right-to-left language's `strings` set is laid out right to left; see [Program.rtl]. */
+internal const val RTL_LEVEL = 27
+
+/** The languages written right to left, by the codes `strings` and `lang()` use. */
+internal val RTL_LANGUAGES = setOf("ar", "fa", "he", "ur", "ps", "sd", "ug", "yi", "dv", "ckb")
 
 /** A Shader's `uniform shader name;`, an image it samples, named like this in [SINCE]. */
 internal const val SHADER_IMAGE = "uniform shader"
@@ -460,7 +468,7 @@ internal val ACTION_WORDS =
         // Phone build: hide, unhide, customize, dock, undock, group, select and similar too; pin, hide, unhide, dock, group,
         // similar and uninstall also take a list of keys.
         "appAction" to
-            setOf("pin", "info", "uninstall", "remove", "edit", "share", "hide", "unhide", "customize", "dock", "undock", "group", "select", "similar")
+            setOf("pin", "info", "uninstall", "remove", "edit", "voice", "share", "hide", "unhide", "customize", "dock", "undock", "group", "select", "similar")
                 .let { Words(it, "appAction takes ${it.joinToString()} and an app's key") },
         "drawerGroup" to setOf("rename", "ungroup").let { Words(it, "drawerGroup takes ${it.joinToString()} and a group's name") },
         "workApps" to setOf("pause", "resume", "toggle").let { Words(it, "workApps takes ${it.joinToString()}") },

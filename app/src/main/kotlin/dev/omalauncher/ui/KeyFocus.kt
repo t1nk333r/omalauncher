@@ -344,9 +344,10 @@ fun Modifier.passesKeys(vararg to: FocusRequester): Modifier {
         // in the same frame, so it can take focus once that's done.
         view.post {
             if (passing[root] == at) passing -= root
-            // Touch dismissal must leave the field unfocused, rather than opening the first Input again.
-            // Only hardware-key navigation needs a replacement target when its old one goes away.
-            if (inputMode.inputMode == InputMode.Keyboard && (dropped[root] ?: -1) >= at && targets.none { it.requestFocus() }) waiting[root] = true
+            // Only while keys are in use. While touching, all that has focus is a text field, and one that let go, like a
+            // widget's as its keyboard closes, would have the next text field take it, and raise the keyboard again.
+            if (inputMode.inputMode != InputMode.Keyboard) return@post
+            if ((dropped[root] ?: -1) >= at && targets.none { it.requestFocus() }) waiting[root] = true
         }
     }
     DisposableEffect(Unit) { onDispose { if (had[0]) pass[0]() } }
