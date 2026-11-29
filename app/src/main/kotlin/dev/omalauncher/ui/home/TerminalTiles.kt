@@ -61,6 +61,7 @@ import dev.omalauncher.ui.Palette
 import dev.omalauncher.ui.TextSize
 import dev.omalauncher.ui.keyActivated
 import dev.omalauncher.ui.linuxWindowInput
+import dev.omalauncher.widgets.render.LocalHomeCovered
 
 /**
  * Terminals that live inside home-screen tiles (the widgets' `Terminal` node)
@@ -592,10 +593,16 @@ fun TerminalView(
     // The tile's tab went away (its visible turned false) or the node did: out of sight, the terminal mustn't keep the
     // keyboard, or the home screen lifted for a tile that no longer shows.
     DisposableEffect(term) { onDispose { if (tiles.active === term) tiles.deactivate() } }
+    // Phone build: out of sight under the drawer or a panel, or on a page beside the one showing (still composed),
+    // it draws nothing, as a Browser tile pauses.
+    val covered = LocalHomeCovered.current
     Box(modifier.onGloballyPositioned { term.bounds = it.boundsInWindow().translate(0f, tiles.lift) }) {
         AndroidView(
             factory = { EmbeddedWindowView(it, tiles) },
-            update = { it.window = window },
+            update = {
+                it.window = window
+                it.hidden = covered()
+            },
             onRelease = { it.window = null },
             modifier = Modifier.fillMaxSize(),
         )
@@ -690,6 +697,14 @@ private class EmbeddedWindowView(
             bind()
         }
 
+    /** Phone build: home is showing but the tile isn't (covered, or another page), so it lets go like [stopped]. */
+    var hidden = false
+        set(value) {
+            if (value == field) return
+            field = value
+            if (value) renderer?.detach() else surface?.let(::attachSurface)
+        }
+
     init {
         surfaceTextureListener = this
         // The tile's glass shows through foot's background as far as its alpha (terminal.opacity) leaves it.
@@ -724,7 +739,7 @@ private class EmbeddedWindowView(
     }
 
     private fun attachSurface(s: Surface) {
-        if (!stopped) renderer?.attach(s, surfaceWidth, surfaceHeight)
+        if (!stopped && !hidden) renderer?.attach(s, surfaceWidth, surfaceHeight)
         window?.let { tiles.windowManager.applyAppLayout(it, surfaceWidth, surfaceHeight) }
     }
 

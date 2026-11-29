@@ -879,6 +879,8 @@ class WidgetInstance(
                     var lastAsked: List<Value>? = null
                     var lastAt = 0L
                     var lastWait = 0L
+                    // Phone build: failures in a row, each doubling the wait before the next try.
+                    var failures = 0
                     var due = true
                     while (isActive) {
                         snapshotFlow { active() }.first { it }
@@ -952,10 +954,13 @@ class WidgetInstance(
                                 val wait = (g.every * 1000).toLong().coerceAtLeast(100)
                                 // Back to what it last ran, within the interval (a tab shown again): its value still holds.
                                 if (due || arg != last || asked != lastAsked || System.currentTimeMillis() >= lastAt + lastWait) {
+                                    if (arg != last || asked != lastAsked) failures = 0
                                     last = arg
                                     lastAsked = asked
                                     lastAt = System.currentTimeMillis()
-                                    // A failed fetch (offline, or a server's rate limit) is tried again in half a minute.
+                                    // A failed fetch (offline, or a server's rate limit) is tried again in half a minute, then
+                                    // (phone build) a minute, two, four… up to a quarter of an hour, so a server that's down
+                                    // or a phone without signal isn't asked twice a minute for as long as the page shows.
                                     fetches++
                                     val fetched =
                                         try {
@@ -963,7 +968,8 @@ class WidgetInstance(
                                         } finally {
                                             fetches--
                                         }
-                                    lastWait = if (fetched) wait else minOf(wait, RETRY_MS)
+                                    failures = if (fetched) 0 else failures + 1
+                                    lastWait = if (fetched) wait else minOf(wait, retryAfter(failures))
                                 }
                                 // Clocks tick on the second (or minute) boundary so displays change in step;
                                 // other intervals count from the start of the update, however long it took.
@@ -1542,6 +1548,12 @@ class WidgetInstance(
 
         /** How soon a failed http fetch is tried again, if its interval is longer. */
         private const val RETRY_MS = 30_000L
+
+        /** Phone build: the longest a source that keeps failing waits between tries. */
+        private const val MAX_RETRY_MS = 15 * 60_000L
+
+        /** Phone build: [RETRY_MS] after the first failure, doubling with each one after it, up to [MAX_RETRY_MS]. */
+        internal fun retryAfter(failures: Int): Long = minOf(MAX_RETRY_MS, RETRY_MS shl (failures - 1).coerceIn(0, 5))
 
         /** How long a post(...) may take: a sign-in or a change, sent once and never retried. */
         private const val POST_TIMEOUT_S = 30

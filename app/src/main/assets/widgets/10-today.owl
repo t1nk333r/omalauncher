@@ -579,10 +579,9 @@ widget "today" {
   // The last good answer of each source, so losing the connection (plane mode) keeps the tile filled while it retries.
   state kept = null
   state keptMeteo = null
-  state tick = 0
-  state retried = 0
-  // Offline is no answer (code -1) or the source failing (5xx): the last forecast stays and it retries. A city it turns
-  // down (4xx) is refused: no forecast, since the last one was somewhere else, but a retry to try another.
+  // Offline is no answer (code -1) or the source failing (5xx): the last forecast stays, and the launcher tries again
+  // in half a minute, then less often. A city it turns down (4xx) is refused: no forecast, since the last one was
+  // somewhere else. Either way a retry button asks at once.
   let wxFailed = wx != null && !wx.ok
   let wxOffline = wxFailed && (wx.code < 0 || wx.code >= 500)
   let wxData = wx.ok ? wx.out : wxOffline ? kept : null
@@ -729,10 +728,6 @@ widget "today" {
   onTap: screen()
   on wx { kept = value.ok ? value.out : kept }
   on meteo { keptMeteo = value.ok ? value.out : keptMeteo }
-  // A failed request would otherwise wait 30 minutes. Handlers can't branch, so a counter
-  // and a `when` retry every 30 s while offline (only while the page is on screen).
-  every 30s { tick = tick + 1 }
-  when offline && tick != retried { retried = tick; refresh() }
 
   component Rule() {
     Spacer { height: 1; fill: width; background: alpha(muted, 0.25) }

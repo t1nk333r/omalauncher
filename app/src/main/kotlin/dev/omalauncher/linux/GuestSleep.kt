@@ -1,9 +1,11 @@
 package dev.omalauncher.linux
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
@@ -25,9 +27,12 @@ private const val TAG = "guest-sleep"
  * Phone build: Linux sleeps while the screen is off, so its daemons stop keeping the phone and its mobile radio
  * awake. A minute after the screen goes off every guest process is stopped (SIGSTOP), unless Linux is busy: a job
  * of the launcher's runs ([Proot.jobs]), [keepAwake] says so (sound playing), or the guest used more than
- * [BUSY_TICKS] of CPU in that minute, as an agent at work or a build does. Busy, it looks again each minute.
- * The screen coming on wakes it (SIGCONT), and so does the launcher asking Linux for something ([needed]), which
- * sleeps again a minute later if the screen is still off. The Linux screen can turn it off ([enabled]).
+ * [BUSY_TICKS] of CPU per minute the phone was awake, as an agent at work or a build does. Busy, it looks again
+ * each minute. The minute is the clock's, not the CPU's: a phone that suspends right after the screen goes off
+ * would otherwise give Linux every wake-up of the night until a minute of them added up.
+ * The phone unlocked wakes it (SIGCONT), not the screen lighting on the lock screen for a notification, and so
+ * does the launcher asking Linux for something ([needed]), which sleeps again a minute later if the screen is
+ * still off. The Linux screen can turn it off ([enabled]).
  */
 class GuestSleep(
     private val context: Context,
@@ -36,6 +41,8 @@ class GuestSleep(
     private val keepAwake: () -> Boolean,
 ) {
     private val lock = Any()
+
+    /** The screen on and unlocked: someone is using the phone. */
     private var screenOn = true
     private var running = false
     private var check: Job? = null
@@ -72,9 +79,20 @@ class GuestSleep(
         synchronized(lock) {
             if (!registered) {
                 registered = true
-                screenOn = context.getSystemService(PowerManager::class.java).isInteractive
-                val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
-                context.registerNotExported(filter) { screen(it.action == Intent.ACTION_SCREEN_ON) }
+                screenOn = context.getSystemService(PowerManager::class.java).isInteractive && !locked()
+                val filter =
+                    IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+                        addAction(Intent.ACTION_SCREEN_ON)
+                        addAction(Intent.ACTION_USER_PRESENT)
+                    }
+                context.registerNotExported(filter) {
+                    when (it.action) {
+                        Intent.ACTION_SCREEN_OFF -> screen(false)
+                        // Lit on the lock screen (a notification, lifting the phone): still asleep, until it's unlocked.
+                        Intent.ACTION_SCREEN_ON -> if (!locked()) screen(true)
+                        Intent.ACTION_USER_PRESENT -> screen(true)
+                    }
+                }
             }
             running = on
             if (on && !screenOn && enabled) {
@@ -86,8 +104,11 @@ class GuestSleep(
         }
     }
 
+    private fun locked() = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
     private fun screen(on: Boolean) =
         synchronized(lock) {
+            if (on == screenOn) return@synchronized
             screenOn = on
             if (on) {
                 cancel()
@@ -117,20 +138,28 @@ class GuestSleep(
         check =
             scope.launch(Dispatchers.IO) {
                 var before = cpu()
+                var since = SystemClock.elapsedRealtime()
+                var awakeSince = SystemClock.uptimeMillis()
                 while (true) {
-                    delay(CHECK_MS)
+                    // delay() counts only while the CPU runs; short steps notice the first wake-up after the minute.
+                    while (SystemClock.elapsedRealtime() - since < CHECK_MS) delay(STEP_MS)
                     val now = cpu()
                     val used = now.entries.sumOf { (pid, ticks) -> ticks - (before[pid] ?: 0L) }
+                    // What Linux could use is the time the phone was awake, a minute at most; at least a quarter of one, so
+                    // catching up after a long suspend (timers that came due meanwhile) doesn't count as busy.
+                    val awake = (SystemClock.uptimeMillis() - awakeSince).coerceIn(CHECK_MS / 4, CHECK_MS)
                     before = now
+                    since = SystemClock.elapsedRealtime()
+                    awakeSince = SystemClock.uptimeMillis()
                     val slept =
                         synchronized(lock) {
                             if (!running || screenOn || asleep || !enabled) return@launch
-                            val busy = proot.jobs.get() > 0 || keepAwake() || used > BUSY_TICKS
+                            val busy = proot.jobs.get() > 0 || keepAwake() || used > BUSY_TICKS * awake / CHECK_MS
                             if (!busy) sleep()
                             !busy
                         }
                     if (slept) return@launch
-                    Log.i(TAG, "busy (${used * 10} ms of CPU in the last minute); looking again in a minute")
+                    Log.i(TAG, "busy (${used * 10} ms of CPU in ${awake / 1000} s awake); looking again in a minute")
                 }
             }
     }
@@ -199,6 +228,7 @@ class GuestSleep(
     private companion object {
         const val ENABLED = "guest_sleep"
         const val CHECK_MS = 60_000L
+        const val STEP_MS = 5_000L
 
         /** 2 s of CPU in a minute. Idle, the guest used about 0.6 s; an agent at work uses far more. */
         const val BUSY_TICKS = 200L

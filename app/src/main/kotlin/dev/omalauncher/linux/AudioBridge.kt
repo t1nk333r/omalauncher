@@ -16,6 +16,15 @@ private const val FRAME_BYTES = 4 // s16le stereo
 private const val MAX_BACKOFF_MS = 60_000L
 
 /**
+ * Phone build: quiet this long, sound that's still playing no longer keeps Linux awake. A minute, as GuestSleep looks
+ * once a minute: a gap between tracks or a pause in an audiobook mustn't put a playlist to sleep.
+ */
+private const val SILENT_MS = 60_000L
+
+/** Phone build: the loudest sample (of 32767) that still counts as silence. */
+private const val QUIET = 16
+
+/**
  * Plays guest audio: PulseAudio in the guest renders into a FIFO in the shared
  * runtime dir (module-pipe-sink) and we copy that stream into an AudioTrack.
  * Blocking AudioTrack writes pace the pipe, and so PulseAudio's clock.
@@ -38,8 +47,15 @@ class AudioBridge(
     private val lock = Object()
     private var playing = false
 
-    /** Phone build: Linux is playing sound, which keeps it awake while the screen is off ([GuestSleep]). */
-    val sounding get() = synchronized(lock) { playing }
+    /**
+     * Phone build: Linux is playing sound, which keeps it awake while the screen is off ([GuestSleep]). Sound, not
+     * silence: an app that keeps a stream open but quiet (a paused browser tab, a game) has PulseAudio write zeros
+     * without end, which would keep Linux awake all night. Asleep, PulseAudio stops writing and the track pauses.
+     */
+    val sounding get() = synchronized(lock) { playing } && SystemClock.elapsedRealtime() - lastAudible < SILENT_MS
+
+    @Volatile
+    private var lastAudible = 0L
 
     @Volatile
     private var lastData = 0L
@@ -124,6 +140,7 @@ class AudioBridge(
                         if (n < 0) break
                         if (n == 0) continue
                         lastData = SystemClock.uptimeMillis()
+                        if (audible(buf, n)) lastAudible = SystemClock.elapsedRealtime()
                         synchronized(lock) {
                             if (!playing) {
                                 track.play()
@@ -139,6 +156,20 @@ class AudioBridge(
                 Thread.sleep(1000)
             }
         }
+    }
+
+    /** Whether any sample is more than a whisper (s16le): dithered silence isn't quite zero. */
+    private fun audible(
+        buf: ByteArray,
+        n: Int,
+    ): Boolean {
+        var i = 0
+        while (i + 1 < n) {
+            val sample = (buf[i].toInt() and 0xff) or (buf[i + 1].toInt() shl 8)
+            if (sample > QUIET || sample < -QUIET) return true
+            i += 2
+        }
+        return false
     }
 
     /** Releases the audio output when the guest goes quiet (the sink suspends and stops writing); sleeps while paused. */

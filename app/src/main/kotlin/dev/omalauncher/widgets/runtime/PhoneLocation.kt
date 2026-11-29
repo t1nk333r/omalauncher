@@ -22,11 +22,13 @@ import dev.omalauncher.widgets.lang.Value
 import dev.omalauncher.widgets.lang.bool
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import dev.omalauncher.system.hasPermission
 
 /**
@@ -70,6 +72,7 @@ class PhoneLocation(
     private fun fixes(): Flow<Value> =
         callbackFlow {
             var last: Location? = null
+            var closed = false
 
             fun send(fix: Location?) {
                 // A provider's cached fix can be older than one already sent.
@@ -95,15 +98,28 @@ class PhoneLocation(
                     ) = Unit
                 }
             val provider = provider()
-            send(lastKnown())
+            val cached = lastKnown()
+            send(cached)
             if (provider != null) {
                 // Coarse fixes move in steps of a kilometre or so: every few minutes is plenty, and lets the phone batch.
-                runCatching { manager.requestLocationUpdates(provider, EVERY_MS, 0f, listener, Looper.getMainLooper()) }
+                // Phone build: a fix younger than that is used as it is, and updates are asked for once it's due, so
+                // each return to home (after every app) doesn't make the phone look for a new one at once.
+                val fresh = cached?.let { EVERY_MS - (System.currentTimeMillis() - it.time) }?.coerceIn(0, EVERY_MS) ?: 0L
+                launch {
+                    delay(fresh)
+                    // Never after awaitClose took them back: a listener left behind would keep asking for good.
+                    synchronized(listener) {
+                        if (!closed) runCatching { manager.requestLocationUpdates(provider, EVERY_MS, 0f, listener, Looper.getMainLooper()) }
+                    }
+                }
             }
             // The phone's location switch, which hides the fix while it's off and brings it back as it's turned on.
             val receiver = context.registerNotExported(IntentFilter(LocationManager.MODE_CHANGED_ACTION)) { send(lastKnown()) }
             awaitClose {
-                runCatching { manager.removeUpdates(listener) }
+                synchronized(listener) {
+                    closed = true
+                    runCatching { manager.removeUpdates(listener) }
+                }
                 context.unregisterReceiver(receiver)
             }
         }
