@@ -373,14 +373,15 @@ private fun StoreList(
     var connecting by remember { mutableStateOf(false) }
     Column(modifier) {
         val all = listed(market, faces)
-        // Phone build: the tabs count the gallery's too.
-        val galleryAll = galleryMain?.let { listed(it, galleryFaces) }.orEmpty()
-        val every = market.entries + galleryMain?.entries.orEmpty()
+        // Phone build: the tabs count the gallery's too, where the store lists it.
+        val galleryListed = market.kind == OwlKind.Widget
+        val galleryAll = galleryMain?.takeIf { galleryListed }?.let { listed(it, galleryFaces) }.orEmpty()
+        val every = market.entries + galleryMain?.takeIf { galleryListed }?.entries.orEmpty()
         val installed = (all + galleryAll).filter { it.market.installedVersion(it.e) != null }
         val tabs =
             buildList {
                 add(ALL to if (apps) every.size - installed.size else every.size)
-                add(NEW to (all + galleryAll.takeIf { market.kind == OwlKind.Widget }.orEmpty()).count { it.e.new })
+                add(NEW to (all + galleryAll).count { it.e.new })
                 if (faces != null) add(FULL_SCREEN to faces.entries.size + galleryFaces?.entries.orEmpty().size)
                 // Categories the store added after this launcher was built get a tab too.
                 val known = { c: String -> Catalog.CATEGORIES.indexOf(c).takeIf { it >= 0 } ?: Int.MAX_VALUE }

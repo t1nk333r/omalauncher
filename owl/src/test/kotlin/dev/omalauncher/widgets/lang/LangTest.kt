@@ -1295,6 +1295,12 @@ class LangTest {
         assertTrue(compileError("panel {\n meta { owl: 10 }\n Pages { } }").contains("needs owl 11"))
     }
 
+    @Test fun aWidgetsOwnPagesComponentTakesThePhoneNodesPlace() {
+        val p = Compiler.compile("widget {\n component Pages(n) { Text { text: n } }\n Pages { n: 3 } }")
+        assertTrue(p.root.single() is WNode.Use)
+        assertTrue(compileError("widget {\n component Row(n) { Text { text: n } }\n Row { n: 3 } }").contains("'Row' is already a node"))
+    }
+
     @Test fun panelsAreViewsAGestureOpens() {
         val p = Compiler.compile("panel \"apps\" {\n meta { owl: 11 }\n state sent = \"\"\n onSubmit: sent = value\n Text { text: query; onTap: close() } }")
         assertEquals(OwlKind.Panel, p.kind)

@@ -265,7 +265,7 @@ class Compiler private constructor(
                     globals[slots[d.name]!!] = g
                 }
                 is Decl.Component -> {
-                    if (d.name in components || d.name in KINDS) fail("'${d.name}' is already a node", d.pos)
+                    if (d.name in components || (d.name in KINDS && d.name !in PHONE_KINDS)) fail("'${d.name}' is already a node", d.pos)
                     components[d.name] = component(d)
                 }
                 is Decl.Strings -> {

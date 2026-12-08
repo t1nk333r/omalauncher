@@ -37,6 +37,8 @@ internal val KINDS: Map<String, Kind> =
         "Pages" to Kind(setOf("page", "loop"), Children.UI),
     )
 
+internal val PHONE_KINDS = setOf("Pages")
+
 internal val COMMON =
     setOf(
         "width", "height", "size", "fill", "weight", "padding", "background", "border", "borderColor",

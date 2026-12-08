@@ -33,7 +33,6 @@ import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
 
 private const val TAG = "bootstrap"
-private const val ROOTFS_URL = "https://de3.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
 private const val TARBALL = "ArchLinuxARM-aarch64-latest.tar.gz"
 
 private const val NETWORK_TRIES = 3
@@ -364,12 +363,16 @@ class Bootstrap(
         _state.value = LinuxState.Installing(stage, step, progress, log.toList())
     }
 
+    private var rootfsTries = 0
+
     private fun installRootfs() {
         check(!journal.setupComplete) { "refusing to replace a set-up system" }
         LauncherData.deleteTree(proot.rootfs)
+        val hosts = Mirrors.rootfsHosts(Mirrors.country(context))
+        val url = "https://${hosts[rootfsTries++ % hosts.size]}/os/$TARBALL"
         val obtained =
             try {
-                obtainTarball()
+                obtainTarball(url)
             } catch (e: Exception) {
                 throw if (e.outOfSpace()) outOfSpace(e) else e
             }
@@ -390,7 +393,7 @@ class Bootstrap(
                 check(detached.isFile && detached.length() <= 16 * 1024) { "Provide the matching .tar.gz.sig beside the Linux archive" }
                 detached.readBytes()
             } else {
-                readHttps(URL("$ROOTFS_URL.sig"), 16 * 1024)
+                readHttps(URL("$url.sig"), 16 * 1024)
             }
             verificationStarted = true
             context.assets.open("security/archlinuxarm.asc").use { key ->
@@ -422,7 +425,7 @@ class Bootstrap(
         NoRetry(text(R.string.linux_error_out_of_space, gigabytes(TARBALL_SPACE + SYSTEM_SPACE)), e)
 
     /** The server's "latest" moves: a download resumes only while If-Range says it's still the same file. */
-    private fun obtainTarball(): File {
+    private fun obtainTarball(url: String): File {
         val external = context.getExternalFilesDir(null)?.let { File(it, TARBALL) }
         if (external != null && external.exists()) return external
         val target = File(context.cacheDir, TARBALL)
@@ -433,7 +436,7 @@ class Bootstrap(
         report(Stage.Download, text(R.string.linux_step_download), 0f)
         val have = if (partial.exists() && validator.exists()) partial.length() else 0L
         val headers = if (have > 0) mapOf("Range" to "bytes=$have-", "If-Range" to validator.readText()) else emptyMap()
-        val conn = openHttps(URL(ROOTFS_URL), headers)
+        val conn = openHttps(URL(url), headers)
         connection = conn
         try {
             checkCancelled()

@@ -606,11 +606,13 @@ fun GesturesScreen(
                 PanelRow(stringResource(R.string.phone_gestures_panel), panels, gestures.upPanel) { gestures.upPanel = it }
                 EditPanel(runtime, gestures.upPanel, onAgent, onShare)
             }
+            if (gestures.swipeUp == GestureAction.Drawer) EditPanel(runtime, WidgetEngine.DRAWER, onAgent, onShare)
             GestureRow(stringResource(R.string.gestures_swipe_down), gestures.swipeDown, SwipeDownChoices) { gestures.swipeDown = it }
             if (gestures.swipeDown == GestureAction.Panel) {
                 PanelRow(stringResource(R.string.phone_gestures_panel), listOf(nothing) + panels, gestures.downPanel) { gestures.downPanel = it }
                 EditPanel(runtime, gestures.downPanel, onAgent, onShare)
             }
+            if (gestures.swipeDown == GestureAction.Drawer) EditPanel(runtime, WidgetEngine.DRAWER, onAgent, onShare)
             val lock = if (gestures.canLock) listOf(Gestures.LOCK to stringResource(R.string.gestures_lock)) else emptyList()
             PanelRow(stringResource(R.string.gestures_double_tap), listOf(nothing) + lock + panels, gestures.doubleTap, sub = false) { gestures.doubleTap = it }
             if (gestures.doubleTap == Gestures.LOCK && gestures.canLock) ScreenLockRow(gestures.context)

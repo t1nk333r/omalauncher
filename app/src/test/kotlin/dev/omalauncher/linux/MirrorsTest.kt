@@ -116,4 +116,11 @@ class MirrorsTest {
 
         Mirrors.clearSyncDatabases(File(tmp.root, "missing"))
     }
+
+    @Test fun theRootfsComesFromDe3ThenTheOtherHttpsMirrors() {
+        assertEquals(listOf(de3) + us.take(3), Mirrors.rootfsHosts("SA"))
+        assertEquals(listOf(de3) + us.take(3), Mirrors.rootfsHosts(""))
+        assertEquals(de3, Mirrors.rootfsHosts("US").first())
+        assertEquals(4, Mirrors.rootfsHosts("US").toSet().size)
+    }
 }

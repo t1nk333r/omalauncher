@@ -29,6 +29,11 @@ internal object Mirrors {
 
     private val RETIRED = setOf("eu.mirror.archlinuxarm.org")
 
+    private val HTTPS_ROOTFS =
+        setOf("de3.mirror.archlinuxarm.org", "ca.us.mirror.archlinuxarm.org", "fl.us.mirror.archlinuxarm.org", "mi.us.mirror.archlinuxarm.org")
+
+    fun rootfsHosts(country: String) = listOf("de3.mirror.archlinuxarm.org") + ordered(country).filter { it in HTTPS_ROOTFS && it != "de3.mirror.archlinuxarm.org" }
+
     const val PATH = "etc/pacman.d/mirrorlist"
 
     const val SYNC = "var/lib/pacman/sync"
