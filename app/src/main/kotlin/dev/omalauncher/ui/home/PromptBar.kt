@@ -88,6 +88,7 @@ import dev.omalauncher.system.webSearchName
 import dev.omalauncher.system.webSearchUrl
 import dev.omalauncher.system.hasPermission
 import dev.omalauncher.ui.ChoicePopup
+import dev.omalauncher.ui.ClearTextButton
 import dev.omalauncher.ui.EdgeGap
 import dev.omalauncher.ui.Glyph
 import dev.omalauncher.ui.HomeGap
@@ -102,32 +103,17 @@ import dev.omalauncher.ui.tile
 import dev.omalauncher.voice.Speech
 import dev.omalauncher.linux.LinuxState
 
-/**
- * How the prompt bar was summoned from outside it; Send asks the agent with what's typed (the panel's ask row),
- * Web searches the web with it (the row above), Listen dictates into it (the landscape rail's mic).
- */
 enum class PromptRequest { Type, Send, Web, Listen, Release }
 
-/** Height of the collapsed bar; the home grid leaves this much room for it. */
 val PromptBarHeight = 48.dp
 
-/**
- * The one input at the bottom of the home screen: it finds apps, searches the web and asks agents.
- * Focusing it opens the app panel above it; typing narrows that panel, and Enter
- * opens the highlighted app, sends the text to the default agent in a terminal, or
- * searches the web with it (the send button says which; the web with "web" picked
- * in the menu at its start, or without an agent). The mic sends there too: hold to
- * talk and release to send, tap to dictate into the field (it stops at the next pause).
- */
 @Composable
 internal fun PromptBar(
     runtime: Runtime,
     state: LauncherState,
     search: BarSearch,
-    /** What Enter acts on: an index into the search hits, [BarSearch.ASK] for the agent or [BarSearch.WEB]. */
     highlighted: Int,
     onLaunch: (AppHit) -> Unit,
-    /** Whether the bar shows; off home it collapses with the panel, see [barOnHome]. */
     shown: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -144,9 +130,7 @@ internal fun PromptBar(
     var focused by remember { mutableStateOf(false) }
     val panelShown by remember(state) { derivedStateOf { state.drawer.value > 0.01f } }
     val agent = runtime.agents.default
-    // Agents run in Linux: without it, the bar offers to install it instead.
     val linux = linuxPhase(runtime) == LinuxPhase.Installed
-    // Where Enter, the bar's button and the held mic send what's typed: the agent, or the web.
     val asks = barAsksAgent(runtime, linux)
     val opensVoice = rememberOpensVoice(runtime, agent, linux)
 
@@ -161,7 +145,6 @@ internal fun PromptBar(
         val p = prompt.trim()
         if (p.isEmpty()) return
         if (!linux) return offerLinux()
-        // Looked up now: speech results arrive after the bar may have recomposed.
         val target = runtime.agents.default
         if (target == null) {
             state.query = p
@@ -175,7 +158,6 @@ internal fun PromptBar(
         state.closeNow()
     }
 
-    /** Opens style's web search for [query] in the browser, and leaves home as opening an app does. */
     fun searchWeb(query: String) {
         val q = query.trim()
         if (q.isEmpty()) return
@@ -190,16 +172,10 @@ internal fun PromptBar(
         state.closeNow()
     }
 
-    /** An owl panel in the drawer's place (gestures › swipe up), while it shows: Enter and the arrow keys are its first. */
     fun drawer() = if (panelShown) runtime.upPanel()?.let { runtime.widgets.panelInstance(it)?.second } else null
 
-    /** The owl panel gets [key] with its `onKey`, and moves its own highlight; false without one, and the key goes on. */
     fun drawerKey(key: String) = drawer()?.key(key) == true
 
-    /**
-     * Enter: what an owl panel in the drawer's place does with it (open the app it picked), else the highlighted app, the
-     * web or the agent; nothing while apps are being picked in the drawer, so the picks stay.
-     */
     fun submit() {
         if (state.selection != null) return
         val panel = drawer()
@@ -220,16 +196,13 @@ internal fun PromptBar(
         }
     }
 
-    /** What's said into the held mic: to the agent, or the web; looked up now, as [send] does. */
     fun sendSpoken(prompt: String) = if (barAsksAgent(runtime, runtime.bootstrap.state.value == LinuxState.Installed)) send(prompt) else searchWeb(prompt)
 
-    /** Moves the highlight up the panel (away from the bar) or back down; the ask row sits lowest, the web's above it. */
     fun pick(step: Int) {
         if (text.isBlank()) return
         state.picked = search.moved(highlighted, step)
     }
 
-    /** Whether a finished recognition sends (hold-to-talk) or lands in the field for editing. */
     var sendWhenDone by remember { mutableStateOf(false) }
 
     fun listen(hold: Boolean) {
@@ -244,7 +217,7 @@ internal fun PromptBar(
         }
     }
 
-    // A press that had to ask for the mic first can't still be held, so it dictates instead.
+    // A press that had to ask Android for the mic first can't still be held.
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) listen(hold = false)
@@ -259,11 +232,6 @@ internal fun PromptBar(
         }
     }
 
-    /**
-     * A tap on the mic: the voice screen, a spoken conversation with the bar's agent, when it's one that talks there
-     * (Claude Code, Grok, OpenCode) and the phone has speech recognition; dictation into the bar for the others.
-     * Holding the mic always dictates.
-     */
     fun tapMic() {
         val talker = agent?.takeIf { linux && runtime.voice.opensFor(it) } ?: return talk(hold = false)
         runtime.voice.prefer(talker)
@@ -279,7 +247,6 @@ internal fun PromptBar(
             PromptRequest.Send -> send(text)
             PromptRequest.Web -> searchWeb(text)
             PromptRequest.Listen -> tapMic()
-            // A menu opened over the panel: the keyboard stays down from here on, rather than coming back as it closes.
             PromptRequest.Release -> {
                 focusManager.clearFocus()
                 keyboard?.hide()
@@ -288,13 +255,11 @@ internal fun PromptBar(
         }
         state.promptRequest = null
     }
-    // Search opens focus the bar; drawer gestures leave the keyboard down. Keyed on what's wanted, not on focusSearch:
-    // tapping the bar after a swipe up flips focusSearch before the panel shows, and must not hide the keyboard meanwhile.
-    // A drawer with keyboard: false (owl 15) keeps the soft one down even when search opens it: the bar still takes
-    // focus, for a hardware keyboard to type into, and focusing it can raise the soft one, so that's sent down again.
+    // Keyed on what's wanted, not on focusSearch: tapping the bar after a swipe up flips focusSearch before the panel
+    // shows, and must not hide the keyboard meanwhile.
     val keyboardWanted = panelShown && state.focusSearch
     LaunchedEffect(panelShown, keyboardWanted) {
-        // Opened to dictate, the keyboard stays down.
+        // Focusing the field can raise the soft keyboard.
         if (keyboardWanted && !speech.listening) {
             focus.requestFocus()
             if (runtime.widgets.drawerPanel()?.let { runtime.widgets.panelInstance(it) }?.second?.program?.keyboard != false) keyboard?.show() else keyboard?.hide()
@@ -306,24 +271,18 @@ internal fun PromptBar(
     BackHandler(enabled = speech.listening) { speech.cancel() }
 
     val listening = speech.listening
-    // Followed in an effect and read only when drawing the level bar: the mic updates it many times a second,
-    // and reading it here would recompose the whole bar each time.
     val level = remember { Animatable(0f) }
     LaunchedEffect(speech, listening) {
         snapshotFlow { if (listening) speech.level else 0f }.collectLatest { level.animateTo(it) }
     }
-    // Measured rather than assumed (a large system font makes the bar taller), and passed on while home shows:
-    // with the panel open the bar can grow by lines of text that home shouldn't make room for.
     var frame by remember { mutableIntStateOf(0) }
     val gap = with(LocalDensity.current) { HomeGap.roundToPx() }
     val edge = with(LocalDensity.current) { EdgeGap.roundToPx() }
     LaunchedEffect(frame, panelShown, gap, edge) { if (frame > 0 && !panelShown) state.barHeight = frame + gap + edge }
-    // The whole bar and the gutter around it focus the field, not just the text: it's the main way in.
     Column(
         modifier
             .fillMaxWidth()
-            // Up from the bar goes to the recent apps, or with none to home's tiles: Compose's own search passes over those,
-            // as the pages span the whole screen, under the bar too, so they aren't above it. In the drawer, to its apps.
+            // Compose's focus search passes over home's tiles from the bar: the pages span the whole screen, under the bar too.
             .focusProperties { if (!panelShown && !(LauncherStyle.recentApps && (if (LauncherStyle.dock) runtime.dock.keys.isNotEmpty() else recentApps(runtime, 1).isNotEmpty()))) up = state.homeEntry }
             .pointerInput(Unit) {
                 detectTapGestures {
@@ -336,7 +295,6 @@ internal fun PromptBar(
             BasicText(
                 it,
                 Modifier
-                    // Takes no room: it shows over the recent apps strip rather than pushing it into the grid.
                     .layout { measurable, constraints ->
                         val p = measurable.measure(constraints)
                         layout(p.width, 0) { p.placeRelative(0, -p.height) }
@@ -375,10 +333,9 @@ internal fun PromptBar(
                             .focusRequester(focus)
                             .onFocusChanged {
                                 focused = it.isFocused
-                                // Tapped (or Super+D): the panel opens. Mid-swipe it's already showing.
                                 if (it.isFocused && !panelShown) state.open()
                             }
-                            // Esc closes the drawer, as Omarchy's launcher does, before the soft keyboard can keep it to itself.
+                            // The soft keyboard would otherwise keep Esc to itself.
                             .onInterceptKeyBeforeSoftKeyboard { e ->
                                 if (e.key != Key.Escape || !panelShown) return@onInterceptKeyBeforeSoftKeyboard false
                                 if (e.type == KeyEventType.KeyUp) {
@@ -387,19 +344,14 @@ internal fun PromptBar(
                                 }
                                 true
                             }
-                            // A hardware Enter submits; Shift+Enter starts a new line. Tab and the arrows go to the drawer, to move its highlight;
-                            // with nothing typed there's none, and Tab or Up moves on into the panel, above, to what takes taps there.
-                            // Shift+Tab goes back to the agent's name, and Right, with no text to move along, on to the mic.
                             .onPreviewKeyEvent { e ->
                                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 val oneLine = '\n' !in text
                                 when {
                                     e.key == Key.Enter && !e.isShiftPressed -> submit()
-                                    // Keys out of an empty bar: up into the drawer or home, right to the mic.
                                     text.isEmpty() && panelShown && (e.key == Key.Tab || e.key == Key.DirectionUp) ->
                                         focusManager.moveFocus(if (e.key == Key.Tab && e.isShiftPressed) FocusDirection.Previous else FocusDirection.Up)
                                     text.isEmpty() && e.key == Key.DirectionRight -> focusManager.moveFocus(FocusDirection.Right)
-                                    // An owl panel in the drawer's place moves its own highlight.
                                     drawer() != null && e.key == Key.Tab -> return@onPreviewKeyEvent drawerKey(if (e.isShiftPressed) "shift-tab" else "tab")
                                     drawer() != null && e.key == Key.DirectionUp && oneLine -> return@onPreviewKeyEvent drawerKey("up")
                                     drawer() != null && e.key == Key.DirectionDown && oneLine -> return@onPreviewKeyEvent drawerKey("down")
@@ -410,7 +362,6 @@ internal fun PromptBar(
                                 }
                                 true
                             },
-                    // Padding inside the field, so the bar's full height takes taps.
                     decorationBox = { inner ->
                         Box(Modifier.padding(vertical = 12.dp)) {
                         if (shown.isEmpty()) {
@@ -426,10 +377,9 @@ internal fun PromptBar(
                         }
                     },
                 )
-                // An owl panel in the drawer's place says what its Enter does, with its `enter`.
+                if (text.isNotEmpty() && !listening) ClearTextButton { state.query = "" }
                 val panelEnter = drawer()?.enterHint()
                 if (text.isNotBlank() && !listening && state.selection == null && panelEnter != "") {
-                    // Says what Enter does, so opening an app instead of asking is never a surprise.
                     Box(
                         Modifier.clickable(onClick = ::submit).padding(horizontal = 10.dp, vertical = 12.dp),
                     ) {
@@ -446,8 +396,6 @@ internal fun PromptBar(
                 MicButton(
                     listening = listening,
                     voice = opensVoice,
-                    // A tap opens the voice app, or dictates into the field and stops at the next pause; another tap
-                    // stops it sooner.
                     onTap = { if (speech.listening) speech.stop() else tapMic() },
                     onHold = { talk(hold = true) },
                     onRelease = { if (speech.listening) speech.stop() },
@@ -457,8 +405,6 @@ internal fun PromptBar(
                     },
                 )
             }
-            // Beside the bar's frame, not in it: the menu lines up with the frame, not with the agent's name inside.
-            // Input level along the bottom edge while listening.
             if (listening) {
                 val accent = Palette.accent
                 Box(
@@ -472,26 +418,16 @@ internal fun PromptBar(
     }
 }
 
-/** Whether the bar sends what's typed to the agent rather than the web: one is installed in Linux, and web isn't picked in its menu. */
 internal fun barAsksAgent(
     runtime: Runtime,
     linux: Boolean,
 ) = !runtime.barToWeb && linux && runtime.agents.default != null
 
-/** How long a press on the mic waits before it counts as hold-to-talk rather than a tap or a passing swipe. */
 private const val HOLD_MILLIS = 250L
 
-/**
- * Tap to dictate, or hold to talk and release to send. Nothing starts until the press
- * is clearly one or the other: a swipe that only passes over the button (Back from
- * the screen edge, a page swipe) moves away first and is left alone.
- * Sliding well off the button while holding cancels, like voice messages in chat apps.
- * Keys tap it, ringed while they're on it.
- */
 @Composable
 private fun MicButton(
     listening: Boolean,
-    /** A tap opens the voice screen: the sound bars rather than the microphone. */
     voice: Boolean,
     onTap: () -> Unit,
     onHold: () -> Unit,
@@ -511,7 +447,6 @@ private fun MicButton(
                 val slop = 64.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    // true: released in time (a tap). false: moved, or taken by another gesture. null: still held.
                     val early =
                         withTimeoutOrNull<Boolean>(HOLD_MILLIS) {
                             while (true) {
@@ -551,7 +486,6 @@ private fun MicButton(
     ) { if (voice && !listening) VoiceIcon(Palette.foreground) else MicIcon(if (listening) Palette.background else Palette.foreground) }
 }
 
-/** Sound bars, the voice screen's icon, on the same grid as [MicIcon]: what the mic shows when a tap talks to an agent. */
 @Composable
 internal fun VoiceIcon(color: Color) {
     Canvas(Modifier.size(22.dp)) {
@@ -563,7 +497,6 @@ internal fun VoiceIcon(color: Color) {
     }
 }
 
-/** A microphone drawn on a 24-unit grid, like the home screen's other icons. */
 @Composable
 internal fun MicIcon(color: Color) {
     Canvas(Modifier.size(22.dp)) {
@@ -598,10 +531,6 @@ internal fun MicIcon(color: Color) {
     }
 }
 
-/**
- * Where the bar sends what's typed, at its start: the agent's name, or "web" while it [asks] none; tapping it lists the
- * installed agents and the web to send to. Picking an agent makes it the default one too.
- */
 @Composable
 private fun DefaultAgentMenu(
     runtime: Runtime,
@@ -611,9 +540,7 @@ private fun DefaultAgentMenu(
     val store = runtime.agents
     val agent = store.default
     var open by remember { mutableStateOf(false) }
-    // As far above the bar as the drawer's menus are above an app.
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    // The choice popup's labels aren't composable: the web's are looked up here.
     val web = stringResource(R.string.phone_prompt_web)
     val searchWeb = stringResource(R.string.phone_prompt_search_web, webSearchName(LauncherStyle.style[Style.WEB_SEARCH]))
     Box {
@@ -627,7 +554,6 @@ private fun DefaultAgentMenu(
             Symbol(if (open) Glyph.ChevronUp else Glyph.ChevronDown, Palette.muted, Modifier.padding(start = 4.dp))
         }
         if (open) {
-            // The agents, then the web (null), which sends to style's web search.
             ChoicePopup(
                 store.installed + listOf(null),
                 if (asks) store.installed.firstOrNull { it.bin == agent?.bin } else null,
@@ -655,7 +581,6 @@ private fun DefaultAgentMenu(
     }
 }
 
-/** Opens a popup [gap] pixels above its anchor, lined up with its start and kept on screen: the bar sits at the bottom. */
 private class AboveAnchor(
     private val gap: Int,
 ) : PopupPositionProvider {
@@ -670,10 +595,7 @@ private class AboveAnchor(
     )
 }
 
-/**
- * Whether the mic opens the voice screen for [agent]. Asking means package manager calls, so it's kept between
- * keystrokes, and asked again on each return: a recognizer may have been installed or picked meanwhile.
- */
+/** Asking means package manager calls; a recognizer may have been installed or picked meanwhile. */
 @Composable
 internal fun rememberOpensVoice(
     runtime: Runtime,

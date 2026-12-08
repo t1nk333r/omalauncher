@@ -115,6 +115,7 @@ import androidx.compose.runtime.key
 import dev.omalauncher.widgets.WidgetSpec
 import dev.omalauncher.widgets.render.LocalMenuOpened
 import dev.omalauncher.widgets.runtime.NotificationDots
+import dev.omalauncher.ui.ClearTextButton
 import dev.omalauncher.ui.EdgeGap
 import dev.omalauncher.ui.Icons
 import dev.omalauncher.ui.LauncherStyle
@@ -130,25 +131,16 @@ import dev.omalauncher.ui.frame
 import dev.omalauncher.widgets.lang.isStrongMatch
 import dev.omalauncher.widgets.lang.rankMatches
 
-/** One app in the bar's results. */
 internal sealed interface AppHit {
-    /** Stable id, also the [dev.omalauncher.apps.AppUsage] key. */
     val key: String
     val label: String
 
-    /** What screen readers say, to tell a work app or a clone from the personal one of the same name. */
     val spoken: String get() = label
 
-    /**
-     * Another name search matches: a work app's own name with "work" added, so "work" or "whatsapp work"
-     * finds it; a clone's with "clone".
-     */
     val alias: String? get() = null
 
-    /** In a paused work profile: shown dimmed, and opening it turns work apps back on. */
     fun paused(runtime: Runtime) = false
 
-    /** It has a notification Android would put a dot on it for. */
     val hasDot: Boolean get() = false
 
     data class Linux(
@@ -171,7 +163,6 @@ internal sealed interface AppHit {
         override fun paused(runtime: Runtime) = runtime.androidApps.paused(app.profile)
     }
 
-    /** An owl file that's an app: it opens full screen over home. */
     data class Owl(
         val spec: WidgetSpec,
     ) : AppHit {
@@ -179,7 +170,6 @@ internal sealed interface AppHit {
         override val label get() = spec.name
     }
 
-    /** A shortcut an app put on the home screen, such as a website installed from a browser. */
     data class Shortcut(
         val shortcut: AndroidShortcut,
     ) : AppHit {
@@ -285,7 +275,6 @@ internal fun searchApps(
     return BarSearch(ranked.map { it.first }, ranked.firstOrNull()?.let { isStrongMatch(it.second, query) } == true)
 }
 
-/** What the app cells do: open, pin to home, the Android app's info and uninstall, removing a shortcut, hiding, and an owl app's edit, share and remove. */
 internal class AppHandlers(
     val launch: (AppHit) -> Unit,
     /** Pins apps to home, several at once when picked together. */
@@ -293,7 +282,6 @@ internal class AppHandlers(
     val info: (AndroidApp) -> Unit,
     val uninstall: (AndroidApp) -> Unit,
     val remove: (AndroidShortcut) -> Unit,
-    /** An Android app's shortcuts, for its long-press menu. */
     val shortcuts: (AndroidApp) -> ShortcutMenu,
     val isHidden: (AppHit) -> Boolean,
     /** Hides the apps with these keys from the drawer, search and the recent strip, or shows them again. */
@@ -310,13 +298,9 @@ internal class AppHandlers(
     val group: (Set<String>) -> Unit,
     /** Asks for a new name for the drawer group called this. */
     val renameGroup: (String) -> Unit,
-    /** Opens the default agent on an owl app's file. */
     val edit: (WidgetSpec) -> Unit,
-    /** Opens Voice on an owl app's file, to say what to change. */
     val voice: (WidgetSpec) -> Unit,
-    /** Shares an owl app as a link or QR code, as a widget is shared. */
     val share: (WidgetSpec) -> Unit,
-    /** Removes an owl app's file, and its icon from home. */
     val removeOwl: (WidgetSpec) -> Unit,
 )
 
@@ -413,7 +397,6 @@ internal val AppHit.isWork
 /** The name the drawer, home and the dock show for it: yours (customize), or the app's own. */
 internal fun AppHit.name(runtime: Runtime): String = runtime.customs.name(key) ?: label
 
-/** The app's icon and its silhouette, each null until loaded or if it has none. */
 internal fun AppHit.icons(runtime: Runtime): Pair<ImageBitmap?, ImageBitmap?> {
     // Your own icon (customize), with its silhouette for the monochrome style.
     runtime.customs.icons[key]?.let { mine -> return mine to (runtime.customs.masks[key] ?: mine) }
@@ -425,7 +408,9 @@ internal fun AppHit.icons(runtime: Runtime): Pair<ImageBitmap?, ImageBitmap?> {
     }
 }
 
-/** Opens the app and counts it for the recent strip and search, wherever it was tapped. */
+internal val AppHit.opensAnimated: Boolean
+    get() = LauncherStyle.appAnimation && (this is AppHit.Android || this is AppHit.Shortcut)
+
 internal fun AppHit.open(runtime: Runtime) {
     runtime.usage.record(key)
     when (this) {
@@ -436,10 +421,6 @@ internal fun AppHit.open(runtime: Runtime) {
     }
 }
 
-/**
- * The icon of the app whose [AppHit.key] is [key], or its silhouette with [mono]; null until loaded or if it
- * has none. Looked up by kind rather than through [allApps]: widgets ask for it while drawing.
- */
 internal fun appIconOf(
     runtime: Runtime,
     key: String,
@@ -456,7 +437,6 @@ internal fun appIconOf(
     }
 }
 
-/** The stock strip's height, which home keeps for the strip above the bar until the strip has measured its own. */
 val RecentStripHeight = 56.dp
 
 /** The strip's height on home in portrait: the dock's own (home.dock-height) while it holds the dock. */
@@ -560,54 +540,33 @@ private fun DockStrip(
     }
 }
 
-/**
- * The room home keeps for the strip: as tall as it measured above the bar, or as wide as it measured [vertical] beside
- * the grid; [RecentStripHeight] until it has. The file decides, so home's tiles make way for a taller strip.
- */
 @Composable
 internal fun stripRoom(
     runtime: Runtime,
     vertical: Boolean,
 ): Dp {
     val px = if (vertical) runtime.widgets.stripWidthPx else runtime.widgets.stripHeightPx
-    // 0 is a strip that draws nothing, which gives its room back.
     return if (px >= 0) with(LocalDensity.current) { px.toDp() } else RecentStripHeight
 }
 
-/**
- * The most of the screen the strip may take: a third of its height above the bar, a quarter of its width beside the
- * grid. Whatever a file asks for, home's tiles and the bar stay on screen; a strip laid out only for portrait, which
- * would fill the whole side in landscape, scrolls in a quarter of it instead.
- */
 @Composable
 private fun stripMax(vertical: Boolean): Dp {
     val config = LocalConfiguration.current
     return if (vertical) (config.screenWidthDp / 4).dp else (config.screenHeightDp / 3).dp
 }
 
-/**
- * The strip above the bar on home, strip.owl (`strip "…" { }`, else the stock one): the apps opened lately, scrolling
- * sideways, as the stock file draws them. [vertical] stands it up beside the grid in landscape, which `android.strip`
- * tells the file. Can be hidden in settings › style.
- */
 @Composable
 internal fun RecentStrip(
     runtime: Runtime,
     modifier: Modifier = Modifier,
     vertical: Boolean = false,
-    /**
-     * Where keys go from its apps toward the grid: Up, or stood up on [side], across to it. Compose's own search doesn't
-     * find home's tiles from the strip, so an arrow that has nowhere further to go in the strip goes there.
-     */
+    /** Compose's focus search doesn't find home's tiles from the strip. */
     home: FocusRequester? = null,
     side: HomeSide? = null,
 ) {
     val widgets = runtime.widgets
     LaunchedEffect(widgets, vertical) { widgets.stripVertical = vertical }
     val inst = widgets.stripInstance()
-    // Not while the file still lays itself out for the other way: `vertical` in android.strip reaches it some frames
-    // after home has turned, and a Column as tall as the screen above the bar, or a Row as wide beside the grid, would
-    // take all the strip may have and squeeze home's tiles until it did. Its room stays as it last measured this way.
     val turning = ((inst?.androidValue("strip") as? Obj)?.fields?.get("vertical") as? Bool)?.let { it.v != vertical } == true
     if (inst == null || turning) {
         val room = stripRoom(runtime, vertical)
@@ -628,13 +587,10 @@ internal fun RecentStrip(
         } else {
             Modifier.onFocusChanged { inside[0] = it.hasFocus }.onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || e.key != towardHome) return@onKeyEvent false
-                // Further within the strip first, as in a strip of several rows; else on to home's tiles.
                 if (!(focusManager.moveFocus(direction) && inside[0])) home.requestFocus()
                 true
             }
         }
-    // Back on home, the strip starts again at its beginning, wherever it was scrolled to before: the app opened last
-    // is first now.
     key(runtime.usage.settled) {
         WidgetStrip(
             inst,
@@ -649,7 +605,6 @@ internal fun RecentStrip(
     }
 }
 
-/** The strip where home has it, above the bar at the bottom of a screen, for owl-check's picture of it. */
 @Composable
 internal fun StripPreview(inst: WidgetInstance) {
     Box(
@@ -937,18 +892,15 @@ private fun StripCell(
     }
 }
 
-/** [limit] apps the user knows, for the Style menu's previews: the recent ones, topped up from the drawer's. */
 internal fun familiarApps(
     runtime: Runtime,
     limit: Int,
 ): List<AppHit> = (recentApps(runtime, limit) + allApps(runtime)).distinctBy { it.key }.take(limit)
 
-/** The apps opened lately, last opened first; ones not installed (or not loaded yet) are skipped. */
 internal fun recentApps(
     runtime: Runtime,
     limit: Int,
 ): List<AppHit> {
-    // By kind, as appIconOf does, rather than through allApps: the strip asks on each recomposition, for a handful of keys.
     val android = runtime.androidApps
     val owl by lazy { runtime.widgets.apps() }
     // Phone build: hidden apps stay out of the strip, as out of the drawer.
@@ -967,38 +919,6 @@ internal fun recentApps(
             }
         }.take(limit)
         .toList()
-}
-
-@Composable
-internal fun SearchField(
-    query: String,
-    onChange: (String) -> Unit,
-    onGo: () -> Unit,
-    placeholder: String,
-) {
-    val style = Mono.copy(fontSize = TextSize.Item)
-    BasicTextField(
-        value = query,
-        onValueChange = onChange,
-        singleLine = true,
-        textStyle = style,
-        cursorBrush = SolidColor(Palette.accent),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = { onGo() }),
-        modifier =
-            Modifier
-                .leavesUpDown()
-                .fillMaxWidth()
-                .clip(LauncherStyle.shape(24.dp))
-                .background(Palette.surface)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-        decorationBox = { inner ->
-            Box {
-                if (query.isEmpty()) BasicText(placeholder, style = style.copy(color = Palette.muted))
-                inner()
-            }
-        },
-    )
 }
 
 /** The long-press popup: sits above the cell (below it when there's no room), closes on outside tap. */
@@ -1038,35 +958,6 @@ private fun AppActions(
     }
 }
 
-/** The gear that opens settings, in the drawer and the home menu; a dot while system updates wait. */
-@Composable
-internal fun SettingsButton(
-    runtime: Runtime,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .size(44.dp)
-            .clip(LauncherStyle.shape(22.dp))
-            .background(Palette.surface)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(Icons.Gear, stringResource(R.string.home_settings), Modifier.size(22.dp), colorFilter = ColorFilter.tint(Palette.accent))
-        // Updates are waiting: settings › system updates lists them.
-        if ((runtime.updates.pending?.count ?: 0) > 0) {
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .size(8.dp)
-                    .background(Palette.red, CircleShape),
-            )
-        }
-    }
-}
-
-// Owl panels (upstream 0.10.0): what android.drawer, appAction and a panel in the drawer's place use.
 
 /** What `android.drawer` and `android.recent` call its kind. */
 internal val AppHit.kind: String
@@ -1078,7 +969,6 @@ internal val AppHit.kind: String
             is AppHit.Shortcut -> "shortcut"
         }
 
-/** `work` or `clone` for an app or shortcut in a profile beside the launcher's own, else null. */
 internal val AppHit.profileKind: String?
     get() =
         when (this) {
@@ -1087,10 +977,6 @@ internal val AppHit.profileKind: String?
             else -> null
         }
 
-/**
- * The long-press menu's entries, as the words `appAction(word, key)` takes: pin to home, for owl apps editing (with
- * an agent in a terminal, or by [voice] while Voice can talk), sharing and removing, for Android apps their info and uninstall, and for shortcuts removing them.
- */
 internal fun AppHit.actionWords(voice: Boolean = true): List<String> =
     when (this) {
         is AppHit.Linux -> listOf("pin")
@@ -1099,7 +985,7 @@ internal fun AppHit.actionWords(voice: Boolean = true): List<String> =
         is AppHit.Shortcut -> listOf("pin", "remove")
     }
 
-/** Runs the menu entry [word], from the menu or a widget's `appAction(...)`; one the app's menu doesn't offer does nothing. */
+/** A word the app's menu doesn't offer does nothing: widgets call this through `appAction(...)`. */
 internal fun AppHit.act(
     word: String,
     handlers: AppHandlers,
@@ -1121,7 +1007,6 @@ internal fun AppHit.act(
     }
 }
 
-/** Pulling down past the top of a list in the drawer drags it closed, like stock drawers; for its list, and a panel's in its place. */
 @Composable
 internal fun rememberDrawerPull(state: LauncherState): NestedScrollConnection {
     val screenHeight = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
@@ -1131,7 +1016,6 @@ internal fun rememberDrawerPull(state: LauncherState): NestedScrollConnection {
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                // Half-closed and scrolling back up: reopen before scrolling the list.
                 if (source != NestedScrollSource.UserInput || available.y >= 0f || state.drawer.value >= 1f) return Offset.Zero
                 state.dragBy(-available.y / screenHeight)
                 return Offset(0f, available.y)
@@ -1152,6 +1036,67 @@ internal fun rememberDrawerPull(state: LauncherState): NestedScrollConnection {
                 state.settle(available.y)
                 return available
             }
+        }
+    }
+}
+
+@Composable
+internal fun SearchField(
+    query: String,
+    onChange: (String) -> Unit,
+    onGo: () -> Unit,
+    placeholder: String,
+) {
+    val style = Mono.copy(fontSize = TextSize.Item)
+    BasicTextField(
+        value = query,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = style,
+        cursorBrush = SolidColor(Palette.accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
+        modifier =
+            Modifier
+                .leavesUpDown()
+                .fillMaxWidth()
+                .clip(LauncherStyle.shape(24.dp))
+                .background(Palette.surface)
+                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        decorationBox = { inner ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).padding(end = 10.dp)) {
+                    if (query.isEmpty()) BasicText(placeholder, style = style.copy(color = Palette.muted))
+                    inner()
+                }
+                if (query.isNotEmpty()) ClearTextButton { onChange("") }
+            }
+        },
+    )
+}
+
+@Composable
+internal fun SettingsButton(
+    runtime: Runtime,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(LauncherStyle.shape(22.dp))
+            .background(Palette.surface)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(Icons.Gear, stringResource(R.string.home_settings), Modifier.size(22.dp), colorFilter = ColorFilter.tint(Palette.accent))
+        if ((runtime.updates.pending?.count ?: 0) > 0) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(8.dp)
+                    .background(Palette.red, CircleShape),
+            )
         }
     }
 }

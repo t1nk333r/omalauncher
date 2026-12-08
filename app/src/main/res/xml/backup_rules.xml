@@ -37,4 +37,7 @@
     <exclude domain="sharedpref" path="pc_agent.xml" />
     <exclude domain="file" path="pc-agent" />
     <exclude domain="file" path="widgets/.pc-agent-history" />
+    <!-- Calls kept for android.calls stay on the phone (store/omalauncher.txt), and keeping them starts only on it. -->
+    <exclude domain="file" path="voip-calls.json" />
+    <exclude domain="sharedpref" path="calls.xml" />
 </full-backup-content>

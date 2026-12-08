@@ -62,11 +62,6 @@ import dev.omalauncher.ui.takesPassedKeys
 internal fun needsLocalNetworkPermission(sdkInt: Int, granted: Boolean): Boolean =
     sdkInt >= Build.VERSION_CODES.CINNAMON_BUN && !granted
 
-/**
- * Everything about the optional Linux system in one place: what it adds and
- * an install button, the install's progress, or, once installed, its size
- * and a way to remove it. Every feature that needs Linux opens this.
- */
 @Composable
 fun LinuxScreen(
     runtime: Runtime,
@@ -87,9 +82,8 @@ fun LinuxScreen(
 }
 
 /**
- * Starts the Linux install and asks for the permissions Linux needs: notifications
- * (Android 13+) for the session foreground service, and local network (target SDK 37+)
- * so Arch and widgets can reach LAN hosts. The install doesn't wait for the answers.
+ * Android 13+ asks to post notifications. Its answer may never come back: on the welcome screen, becoming the home app
+ * moves home to a new task, away from the dialog.
  */
 @Composable
 fun rememberLinuxInstall(runtime: Runtime): (List<String>) -> Unit {
@@ -126,7 +120,6 @@ private fun InstallOffer(runtime: Runtime) {
         style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small),
     )
     Spacer(Modifier.height(16.dp))
-    // Above the agent list, so it's in reach without scrolling.
     PrimaryButton(if (picked.isEmpty()) stringResource(R.string.linux_install) else pluralStringResource(R.plurals.linux_install_with_agents, picked.size, picked.size), Modifier.takesPassedKeys().passesKeys()) {
         install(picked)
     }
@@ -153,7 +146,6 @@ private fun Installed(runtime: Runtime) {
     }
     Spacer(Modifier.height(8.dp))
     RunningRow(runtime)
-    // Its job runs in Linux; stopped, its buttons would do nothing.
     if (runtime.gpu.supported && !runtime.linuxStopped) {
         Spacer(Modifier.height(8.dp))
         GpuRow(runtime)
@@ -167,7 +159,6 @@ private fun Installed(runtime: Runtime) {
         SharedStorageRow()
     }
     Spacer(Modifier.height(16.dp))
-    // Keys go between remove linux and its cancel as they swap, and wait out the removal for the install it ends with.
     val ask = remember { FocusRequester() }
     val cancel = remember { FocusRequester() }
     if (!confirm) {
@@ -190,10 +181,6 @@ private fun Installed(runtime: Runtime) {
     }
 }
 
-/**
- * All of the phone's storage at /sdcard in Linux, rather than only the files Linux saved there ([dev.omalauncher.PhoneStorage]), once
- * the user allows Android's all-files access on its own page; see [SharedStorage]. Read again on coming back from that page.
- */
 @Composable
 private fun SharedStorageRow() {
     val context = LocalContext.current
@@ -217,16 +204,11 @@ private fun SharedStorageRow() {
     }
 }
 
-/**
- * Whether Linux runs, with a way to stop it (after asking: it ends everything running in it) and to start it again.
- * Stopping deletes nothing; see [Runtime.stopLinux].
- */
 @Composable
 private fun RunningRow(runtime: Runtime) {
     val stopped = runtime.linuxStopped
     val running = runtime.linuxRunning
     var asked by remember { mutableStateOf(false) }
-    // Only while there's something to stop; it's asked anew next time.
     val confirm = asked && running && !stopped
     Column(Modifier.card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,7 +248,6 @@ private fun RunningRow(runtime: Runtime) {
     }
 }
 
-/** Opt-in GPU acceleration for Linux apps; see [dev.omalauncher.linux.Gpu]. */
 @Composable
 private fun GpuRow(runtime: Runtime) {
     val gpu = runtime.gpu
@@ -289,7 +270,6 @@ private fun GpuRow(runtime: Runtime) {
                     style = Mono.copy(color = if (gpu.active) Palette.green else Palette.muted, fontSize = TextSize.Small),
                 )
             }
-            // Keys on one wait out its job, for the one it ends with.
             val passed = Modifier.takesPassedKeys().passesKeys()
             when {
                 state is JobState.Working -> {}
@@ -304,7 +284,6 @@ private fun GpuRow(runtime: Runtime) {
     }
 }
 
-/** The switch for proot's CPU pinning; see [dev.omalauncher.linux.Proot.cpuPinning]. */
 @Composable
 private fun CpuPinningRow(runtime: Runtime) {
     val proot = runtime.proot
@@ -326,7 +305,6 @@ private fun CpuPinningRow(runtime: Runtime) {
     }
 }
 
-/** Phone build: the switch for Linux sleeping while the screen is off; see [dev.omalauncher.linux.GuestSleep]. */
 @Composable
 private fun GuestSleepRow(runtime: Runtime) {
     val sleep = runtime.guestSleep
@@ -348,7 +326,7 @@ private fun GuestSleepRow(runtime: Runtime) {
     }
 }
 
-/** Bytes in [dir], without following symlinks (the rootfs is full of absolute guest links). */
+/** The rootfs is full of absolute guest links. */
 private fun diskUsage(dir: File): Long {
     var total = 0L
     runCatching {

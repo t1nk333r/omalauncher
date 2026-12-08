@@ -56,52 +56,33 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** One row's height, keycap and the gap around it; the stock extra keys are two rows, like Termux's default. */
 internal val KeyRowHeight = 40.dp
 internal val KeyGap = 3.dp
 internal val FrameWidth = 2.dp
 
-/** The key bar's gap to the keyboard and the screen's sides: style.toml's keybar.gaps-out. */
 private val KeybarGap: Dp get() = LauncherStyle.style[Style.KEYBAR_GAPS_OUT].toFloat().dp
 
-/** The key bar's frame: style.toml's keybar.border-width. */
 private val KeybarBorder: Dp get() = LauncherStyle.style[Style.KEYBAR_BORDER_WIDTH].toFloat().dp
 
 /** How far up a key is swiped to send its popup instead. */
 private val SwipeDistance = 16.dp
 
-/**
- * Phone build: the rows style.toml's terminal.extra-keys asks for, which stand in for keybar.owl while it's set; null
- * while it isn't. See [ExtraKeysLayout].
- */
+/** Phone build: the rows style.toml's terminal.extra-keys asks for, standing in for keybar.owl while it's set. */
 val extraKeysRows: List<List<ExtraKey>>? get() = LauncherStyle.style[Style.EXTRA_KEYS]?.let { ExtraKeysLayout.of(it) }
 
-/**
- * The stock key bar's full height at the user's keybar.gaps-out and keybar.border-width, its gap to the keyboard
- * included: what home lifts a typing tile by until it has measured the bar. Phone build: or terminal.extra-keys' rows'.
- */
 val ExtraKeysHeight: Dp get() = KeyRowHeight * (extraKeysRows?.size ?: 2) + (KeybarBorder + KeyGap) * 2 + KeybarGap
 
-/**
- * Whether the extra-keys row belongs on screen: only over a docked soft
- * keyboard, and not when style.toml sets no rows. With a hardware keyboard,
- * Gboard shows just a floating toolbar that counts as visible but takes no
- * height, and the hardware keyboard has these keys already.
- */
+/** With a hardware keyboard, Gboard shows just a floating toolbar that counts as visible but takes no height. */
 @Composable
 fun extraKeysWanted(): Boolean {
     val ime = WindowInsets.ime
     val density = LocalDensity.current
-    // Derived, so the keyboard's slide-in animation doesn't recompose every frame.
+    // The keyboard's slide-in animation changes the insets every frame.
     val docked by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     return docked && extraKeysRows?.isEmpty() != true
 }
 
-/**
- * The keys a phone keyboard lacks, docked above it for terminals: keybar.owl (`keybar "…" { }`), else the stock ones.
- * Their nodes never take focus, so the soft keyboard stays up; `pressKey(...)` and `latch(...)` reach [Runtime.keyboard].
- * Phone build: style.toml's terminal.extra-keys instead, while it's set ([LayoutKeys]).
- */
+/** Their nodes never take focus, so the soft keyboard stays up. Phone build: terminal.extra-keys while it's set. */
 @Composable
 fun ExtraKeys(
     runtime: Runtime,
@@ -110,7 +91,6 @@ fun ExtraKeys(
     val rows = extraKeysRows
     if (rows != null) return LayoutKeys(rows, runtime.keyboard, modifier)
     val widgets = runtime.widgets
-    // Before the file runs too, so it's live as soon as it does.
     DisposableEffect(widgets) {
         widgets.keybarShown(true)
         onDispose { widgets.keybarShown(false) }
@@ -119,7 +99,6 @@ fun ExtraKeys(
     WidgetKeybar(inst, modifier.fillMaxWidth())
 }
 
-/** The extra keys at the bottom of a screen, where the keyboard would push them up, for owl-check's picture of them. */
 @Composable
 internal fun KeybarPreview(inst: WidgetInstance) {
     Box(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
@@ -229,11 +208,6 @@ private fun PlainKey(
     }
 }
 
-/**
- * A keycap that acts on touch down, and keeps acting while held when it [repeats]: the editor's keys.
- * Shows [icon] turned by [rotation], else [label]. The terminal's keys can also swipe up to a second
- * key, so [PlainKey] is their own.
- */
 @Composable
 internal fun RepeatingKeyCap(
     label: String,
@@ -505,7 +479,6 @@ internal fun extraKeyDragCancelled(
             (!canSwipe && y < -paddingY)
     }
 
-/** Runs [press] for each touch on the key, with a scope to start key repeat or long-press timers in. */
 internal suspend fun PointerInputScope.presses(press: suspend AwaitPointerEventScope.(CoroutineScope, PointerInputChange) -> Unit) =
     coroutineScope {
         val scope = this
@@ -515,6 +488,5 @@ internal suspend fun PointerInputScope.presses(press: suspend AwaitPointerEventS
         }
     }
 
-/** How long a key is held before it repeats, and how often it repeats then: the editor's keys and owl's `repeats`. */
 internal const val RepeatDelay = 400L
 internal const val RepeatInterval = 50L

@@ -14,7 +14,14 @@ notifications. Which panel is picked in settings › gestures, or in style.toml 
 [gestures]
 swipe-up = "my-drawer.owl"     # drawer.owl by default
 swipe-down = "controls.owl"    # "none" nothing
+double-tap = "voice.owl"       # "none" by default; "lock" locks the screen (GitHub and F-Droid builds)
 ```
+
+The store has a section of panels too (settings › gestures › more panels in the store): installing one asks which
+gesture opens it. A store panel is `market-panel-<author>-<name>.owl`; docs/sharing.md says how to submit one.
+An app drawer goes in the store with `category: "drawer"` in its `meta`.
+
+A double tap counts where no tile takes the taps: empty space, or a face whose touch handlers don't take them.
 
 The drawer is `drawer.owl`, else `.stock-drawer.owl`: the drawer as this launcher ships it, which it keeps that way.
 So a drawer that's removed or stops compiling never locks anyone out of their apps (with "owl panel" for swiping up,
@@ -76,5 +83,5 @@ panel opened by swiping up has the bar: in one from the top, `query` stays "" an
 Shift+Tab go to `onKey` with `value` set to `up`, `down`, `tab` or `shift-tab`, so a panel can move its own
 highlight (drawer.owl keeps a `pick`). Up and Down come only while what's typed is one line; in more, they move
 between its lines. Without `onKey`, the keys stay with the bar and do what they do in any text field. `open(...)` and `appAction(...)` leave the
-panel as opening an app from the drawer does, and `close()` slides it away. Besides `enter` and
-`opacity`, a panel has no properties, title or icon; like an app's, its nodes are the screen's. Give a long list `lazy: true`.
+panel as opening an app from the drawer does, and `close()` slides it away. Besides `enter`, `opacity`, `keyboard` and
+`fps`, a panel has no properties, title or icon; like an app's, its nodes are the screen's. Give a long list `lazy: true`.
