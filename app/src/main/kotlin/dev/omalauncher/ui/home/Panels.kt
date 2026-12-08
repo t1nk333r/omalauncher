@@ -54,15 +54,15 @@ internal fun UpPanel(
     // Phone build: the app being carried onto home (dragApp), whether hidden apps are listed and the apps picked, as the
     // panel reads them (dragging, showHidden, picked).
     val dragging = remember(state) { { state.dockDrag?.key } }
-    val hidden = remember(state) { { state.showHidden } }
+    val showHidden = remember(state) { { state.showHidden } }
     val selection = remember(state) { { state.selection } }
     if (inst.dragging !== dragging) inst.dragging = dragging
-    if (inst.showHidden !== hidden) inst.showHidden = hidden
+    if (inst.showHidden !== showHidden) inst.showHidden = showHidden
     if (inst.selection !== selection) inst.selection = selection
-    DisposableEffect(inst, dragging, hidden, selection) {
+    DisposableEffect(inst, dragging, showHidden, selection) {
         onDispose {
             if (inst.dragging === dragging) inst.dragging = { null }
-            if (inst.showHidden === hidden) inst.showHidden = { false }
+            if (inst.showHidden === showHidden) inst.showHidden = { false }
             if (inst.selection === selection) inst.selection = { null }
         }
     }

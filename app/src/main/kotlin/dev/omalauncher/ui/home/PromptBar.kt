@@ -262,7 +262,7 @@ internal fun PromptBar(
         // Focusing the field can raise the soft keyboard.
         if (keyboardWanted && !speech.listening) {
             focus.requestFocus()
-            if (runtime.widgets.drawerPanel()?.let { runtime.widgets.panelInstance(it) }?.second?.program?.keyboard != false) keyboard?.show() else keyboard?.hide()
+            if (runtime.upPanel()?.let { runtime.widgets.panelInstance(it) }?.second?.program?.keyboard != false) keyboard?.show() else keyboard?.hide()
         } else if (!keyboardWanted && focused) {
             focusManager.clearFocus()
             keyboard?.hide()

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Widgets' android.calls reads the phone's own calls from the call log, only after a tap on calls("request"). Play
          allows the call log only to the default phone app, so the Play build doesn't have it and keeps the phone's calls
@@ -11,6 +12,12 @@
          allows SMS only to the default messaging app; the Play build's sms("send", ...) opens the messaging app instead. -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Play restricts all-files access. The phone's shared storage as /sdcard in Linux (linux/SharedStorage.kt): Android 11+'s all-files access, which
+         the user turns on from settings › linux; nothing asks for it on its own. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />

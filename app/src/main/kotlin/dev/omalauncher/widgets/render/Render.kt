@@ -312,14 +312,14 @@ private fun FrameClock(
                 unread = 0
             }
             val tick = (1e9 / inst.frameRate()).toLong()
-            System.nanoTime().let { if (due - it > tick) due = it }
+            System.nanoTime().let { if (due - it > tick + tick / 4) due = it }
             // Phone build: asleep until about a frame before the tick is due, rather than asking for every frame of a
             // 120 Hz screen to skip most of them. Frame times are System.nanoTime's; at most a tick, whatever they say,
             // and a tenth of a second, so a widget asking for more (a tap) speeds up without waiting out a slow tick.
             val early = (due - tick / 4) - System.nanoTime() - FRAME_LEAD_NS
             if (early > 0) delay(minOf(early, tick, MAX_REST_NS) / 1_000_000)
             withFrameNanos { now ->
-                if (due - now > tick) due = now
+                if (due - now > tick + tick / 4) due = now
                 if (now < due - tick / 4) return@withFrameNanos
                 due = if (now - due > tick) now + tick else due + tick
                 if (inst.slow && frame++ % 2 != 0L) return@withFrameNanos

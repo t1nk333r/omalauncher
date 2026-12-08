@@ -51,6 +51,8 @@ RUN_ALL = re.compile(
 DECL = re.compile(r"^(?:@[\w.]+(?:\([^)]*\))?\s+)*((?:[a-z]+\s+)*?)(fun\s+interface|class|interface|object|fun|val|var|typealias)\s+(.*)")
 IMPORT = re.compile(r"^import\s+([\w.]+?)(\.\*)?(?:\s+as\s+(\w+))?\s*$", re.M)
 PATH_LITERAL = re.compile(r'"((?:\.\./|src/)[^"$]*)')
+ROOT_LITERAL = re.compile(r'"((?:app|owl|scripts)/[^"$]*)')
+COMMENTED = re.compile(r"\.(kt|kts|c|h|sh|py)$")
 IDENT = re.compile(r"[A-Za-z_]\w*")
 MEMBER = re.compile(r"^\s+(?:@[\w.]+(?:\([^)]*\))?\s+)*((?:[a-z]+\s+)*?)(fun\s+interface|class|interface|object|fun|val|var|typealias|init|constructor)\b\s*(.*)")
 CALL = re.compile(r"\b([A-Za-z_]\w*)\s*(?:<[^()]*?>)?\s*\(")
@@ -570,6 +572,17 @@ def main():
                 selected[test] = " <- ".join(reversed(steps)) or "changed"
             elif tokens & removed:
                 selected[test] = f"names {', '.join(sorted(tokens & removed))}, which the change removes"
+        if f.tests and not any(t in selected for t in f.tests) and 'File("..")' in f.text:
+            if "SourceComments.counts" in f.text:
+                hit = next((p for p in changed if COMMENTED.search(p)), None)
+                if hit:
+                    selected.update({t: f"counts the comments in every source file ({hit})" for t in f.tests})
+            for literal in ROOT_LITERAL.findall(f.text) if not any(t in selected for t in f.tests) else []:
+                target = posixpath.normpath(literal)
+                hit = next((p for p in changed if p == target or p.startswith(target + "/")), None)
+                if hit:
+                    selected.update({t: f"reads {literal} ({hit})" for t in f.tests})
+                    break
         if f.tests and not any(t in selected for t in f.tests):
             for literal in PATH_LITERAL.findall(f.text):
                 target = posixpath.normpath(posixpath.join(TEST_TASKS[f.set][1], literal))

@@ -380,7 +380,7 @@ private fun StoreList(
         val tabs =
             buildList {
                 add(ALL to if (apps) every.size - installed.size else every.size)
-                add(NEW to (all + galleryAll).count { it.e.new })
+                add(NEW to (all + galleryAll.takeIf { market.kind == OwlKind.Widget }.orEmpty()).count { it.e.new })
                 if (faces != null) add(FULL_SCREEN to faces.entries.size + galleryFaces?.entries.orEmpty().size)
                 // Categories the store added after this launcher was built get a tab too.
                 val known = { c: String -> Catalog.CATEGORIES.indexOf(c).takeIf { it >= 0 } ?: Int.MAX_VALUE }

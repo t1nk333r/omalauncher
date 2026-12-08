@@ -46,6 +46,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import dev.omalauncher.system.declares
 import dev.omalauncher.system.hasPermission
 import dev.omalauncher.ui.BracketAction
 import dev.omalauncher.ui.JobLog
@@ -154,7 +155,7 @@ private fun Installed(runtime: Runtime) {
     CpuPinningRow(runtime)
     Spacer(Modifier.height(8.dp))
     GuestSleepRow(runtime)
-    if (SharedStorage.supported) {
+    if (SharedStorage.supported && LocalContext.current.declares(Manifest.permission.MANAGE_EXTERNAL_STORAGE)) {
         Spacer(Modifier.height(8.dp))
         SharedStorageRow()
     }

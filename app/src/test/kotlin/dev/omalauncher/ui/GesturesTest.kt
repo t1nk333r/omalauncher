@@ -14,6 +14,8 @@ import dev.omalauncher.ui.home.GestureAction
 import dev.omalauncher.ui.home.HomeSwipe
 import dev.omalauncher.ui.home.SwipeDownChoices
 import dev.omalauncher.ui.home.SwipeUpChoices
+import dev.omalauncher.ui.home.actionOf
+import dev.omalauncher.ui.home.choiceOf
 import dev.omalauncher.ui.home.homeSwipeFor
 import dev.omalauncher.ui.home.pick
 import dev.omalauncher.ui.home.pillLabel
@@ -158,5 +160,20 @@ class GesturesTest {
         assertTrue(reachesPanel(up = None, down = Search))
         assertFalse(reachesPanel(up = None, down = Notifications))
         assertFalse(reachesPanel(up = None, down = None))
+    }
+
+    @Test fun aStorePanelPutOnASwipeSwitchesItToOwlPanel() {
+        assertEquals(Panel, actionOf("notes.owl", SwipeUpChoices))
+        assertEquals(Panel, actionOf("notes.owl", SwipeDownChoices))
+        assertEquals(Drawer, actionOf("drawer", SwipeUpChoices))
+        assertEquals(Notifications, actionOf("notifications", SwipeDownChoices))
+        assertEquals(Panel, actionOf("panel", SwipeUpChoices))
+    }
+
+    @Test fun aSwipeReadsBackAsItsPanelOnlyWhileItOpensOne() {
+        assertEquals("notes.owl", choiceOf(Panel, "notes.owl"))
+        assertEquals("drawer", choiceOf(Drawer, "notes.owl"))
+        assertEquals("search", choiceOf(Search, "notes.owl"))
+        assertEquals("none", choiceOf(None, "notes.owl"))
     }
 }

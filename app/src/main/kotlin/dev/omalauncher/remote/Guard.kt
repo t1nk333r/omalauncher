@@ -209,6 +209,8 @@ class Guard(
                 "speech" to "what you say",
                 "agents" to "the coding agents' sessions",
                 "sim" to "the SIM and its number",
+                "sms" to "your text messages",
+                "calls" to "your calls and contacts",
             )
 
         /** Actions that change only the widget itself: what it shows, its values, a request to the web, a sound. */
@@ -229,6 +231,7 @@ class Guard(
                 "dnd" to "changes Do Not Disturb", "volume" to "changes the volume", "torch" to "turns the torch on",
                 "media" to "controls what's playing", "launcher" to "works the launcher", "settings" to "opens Android's settings",
                 "drawerGroup" to "changes the drawer's groups",
+                "sms" to "sends texts", "calls" to "places or deletes calls", "paste" to "reads the clipboard",
             )
 
         /** The beginnings of a src that isn't a file: the web, the file's assets, Android's icons and album art. */
